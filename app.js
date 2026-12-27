@@ -14,10 +14,10 @@
     geminiModel: 'school_assistant_gemini_model'
   };
 
-  const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  const DEFAULT_GEMINI_MODEL = 'gemini-helium';
   const GEMINI_MODELS = [
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     { id: 'gemini-helium', label: 'Gemini Helium' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
     { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' }
   ];
@@ -2782,8 +2782,18 @@
   /* =========================================================
      SETTINGS MODAL (GEMINI API KEY & MODEL)
   ========================================================= */
+  function cleanGeminiApiKey(rawKey) {
+    return String(rawKey || '').trim().replace(/[\r\n\s]+/g, '');
+  }
+
+  function buildGeminiEndpointUrl(model, apiKey) {
+    const cleanKey = cleanGeminiApiKey(apiKey);
+    const safeModel = String(model || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+    return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+  }
+
   function getGeminiApiKey() {
-    return (localStorage.getItem(STORAGE_KEYS.geminiApiKey) || '').trim();
+    return cleanGeminiApiKey(localStorage.getItem(STORAGE_KEYS.geminiApiKey));
   }
 
   function getGeminiModel() {
@@ -2800,7 +2810,7 @@
     const statusText = document.getElementById('settingsKeyStatusText');
     const statusDot = document.getElementById('settingsKeyStatusDot');
     const clearBtn = document.getElementById('clearApiKeyBtn');
-    const hasKey = Boolean((keyVal || '').trim());
+    const hasKey = Boolean(cleanGeminiApiKey(keyVal));
     if (!statusText || !statusDot) return;
 
     if (hasKey) {
@@ -2816,6 +2826,24 @@
     }
   }
 
+  function setSettingsTestBanner(type, message) {
+    const box = document.getElementById('settingsTestResult');
+    if (!box) return;
+    if (!message) {
+      box.className = 'hidden rounded-xl border px-3 py-2.5 text-xs leading-relaxed break-words';
+      box.textContent = '';
+      return;
+    }
+    const palette =
+      type === 'success'
+        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 font-semibold'
+        : type === 'error'
+        ? 'bg-rose-50 border-rose-200 text-rose-800'
+        : 'bg-slate-50 border-slate-200 text-slate-700';
+    box.className = `rounded-xl border px-3 py-2.5 text-xs leading-relaxed break-words ${palette}`;
+    box.textContent = message;
+  }
+
   function openSettingsModal() {
     const keyInput = document.getElementById('settingsApiKey');
     const modelSelect = document.getElementById('settingsModelSelect');
@@ -2827,6 +2855,7 @@
     document.getElementById('eyeIconHide').classList.add('hidden');
     modelSelect.value = getGeminiModel();
     updateSettingsStatusPreview(currentKey);
+    setSettingsTestBanner('', '');
 
     document.getElementById('settingsModal').classList.remove('hidden');
   }
@@ -2837,7 +2866,7 @@
 
   function handleSettingsSubmit(e) {
     e.preventDefault();
-    const keyVal = document.getElementById('settingsApiKey').value.trim();
+    const keyVal = cleanGeminiApiKey(document.getElementById('settingsApiKey').value);
     const modelVal = document.getElementById('settingsModelSelect').value || DEFAULT_GEMINI_MODEL;
 
     if (keyVal) localStorage.setItem(STORAGE_KEYS.geminiApiKey, keyVal);
@@ -2849,6 +2878,76 @@
     if (state.tab === 'ai') renderAiEntryTab();
   }
 
+  function extractTextFromGenerateContentResponse(data) {
+    const parts = data?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return '';
+    return parts
+      .filter((p) => p && typeof p.text === 'string' && !p.thought)
+      .map((p) => p.text)
+      .join('')
+      .trim();
+  }
+
+  async function testGeminiConnection() {
+    const btn = document.getElementById('testGeminiConnBtn');
+    const label = document.getElementById('testGeminiConnLabel');
+    const inputVal = document.getElementById('settingsApiKey').value;
+    const cleanKey = cleanGeminiApiKey(inputVal || getGeminiApiKey());
+    const model = document.getElementById('settingsModelSelect').value || DEFAULT_GEMINI_MODEL;
+
+    if (!cleanKey) {
+      setSettingsTestBanner('error', 'Please paste a Gemini API Key first before testing.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setSettingsTestBanner('error', 'Browser reports offline (navigator.onLine = false). Check your internet connection.');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.classList.add('opacity-70');
+    label.textContent = 'Testing connection…';
+    setSettingsTestBanner('info', `Sending "Reply OK" to ${model}…`);
+
+    let httpStatus = null;
+    try {
+      const url = buildGeminiEndpointUrl(model, cleanKey);
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [{ text: 'Reply OK' }]
+            }
+          ]
+        })
+      });
+      httpStatus = response.status;
+      const body = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const apiMsg = body?.error?.message || body?.error?.status || response.statusText || 'Request rejected';
+        setSettingsTestBanner('error', `Failed (HTTP ${httpStatus}): ${apiMsg}`);
+        return;
+      }
+
+      const reply = extractTextFromGenerateContentResponse(body) || 'OK';
+      setSettingsTestBanner('success', `Connected (HTTP ${httpStatus}) · ${model} replied: "${reply.slice(0, 60)}"`);
+    } catch (err) {
+      const errName = err?.name || 'Error';
+      const errMsg = err?.message || 'Unknown network error';
+      const statusNote = httpStatus !== null ? `HTTP ${httpStatus}` : 'No HTTP response';
+      setSettingsTestBanner('error', `${errName}: ${errMsg} (${statusNote})`);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('opacity-70');
+      label.textContent = 'Test Connection';
+    }
+  }
+
   /* =========================================================
      AI ENTRY TAB (GEMINI STRUCTURED OUTPUT + MANUAL JSON)
   ========================================================= */
@@ -2857,62 +2956,62 @@
 
   function buildAiJsonSchema() {
     return {
-      type: 'object',
+      type: 'OBJECT',
       properties: {
         summary: {
-          type: 'string',
+          type: 'STRING',
           description: 'Brief 1-sentence summary of what was extracted.'
         },
         students: {
-          type: 'array',
+          type: 'ARRAY',
           description: 'Each student referenced in the note. Match existing Students_Master whenever possible; otherwise propose a new student.',
           items: {
-            type: 'object',
+            type: 'OBJECT',
             properties: {
-              temp_id: { type: 'string', description: 'Short reference ID like S1, S2 used to link logs and reminders.' },
-              match_status: { type: 'string', enum: ['existing', 'new'] },
-              existing_student_id: { type: ['string', 'null'], description: 'Exact Student_ID from Students_Master if match_status is existing, otherwise null.' },
-              Student_Name: { type: 'string' },
-              School: { type: 'string', enum: SCHOOLS },
-              Class_Sec: { type: 'string' },
-              Roll_No: { type: 'string' },
-              Father_Name: { type: 'string' },
-              Admission_Type: { type: 'string', enum: ADMISSION_TYPES },
-              Grade: { type: 'string', enum: GRADES },
-              Parent_Phone: { type: 'string' },
+              temp_id: { type: 'STRING', description: 'Short reference ID like S1, S2 used to link logs and reminders.' },
+              match_status: { type: 'STRING', enum: ['existing', 'new'] },
+              existing_student_id: { type: 'STRING', description: 'Exact Student_ID from Students_Master if match_status is existing, otherwise empty string.' },
+              Student_Name: { type: 'STRING' },
+              School: { type: 'STRING', enum: SCHOOLS },
+              Class_Sec: { type: 'STRING' },
+              Roll_No: { type: 'STRING' },
+              Father_Name: { type: 'STRING' },
+              Admission_Type: { type: 'STRING', enum: ADMISSION_TYPES },
+              Grade: { type: 'STRING', enum: GRADES },
+              Parent_Phone: { type: 'STRING' },
               Talent_Tags: {
-                type: 'array',
-                items: { type: 'string', enum: TALENT_TAGS }
+                type: 'ARRAY',
+                items: { type: 'STRING', enum: TALENT_TAGS }
               }
             },
             required: ['temp_id', 'match_status', 'Student_Name', 'School', 'Class_Sec', 'Grade', 'Talent_Tags']
           }
         },
         participation_logs: {
-          type: 'array',
+          type: 'ARRAY',
           items: {
-            type: 'object',
+            type: 'OBJECT',
             properties: {
-              student_ref: { type: 'string', description: 'Matches temp_id in students array.' },
-              Date: { type: 'string', description: 'YYYY-MM-DD' },
-              Event_or_Activity: { type: 'string', enum: EVENTS },
-              Pillar_Role: { type: 'string', enum: PILLAR_ROLES },
-              Remarks: { type: 'string' }
+              student_ref: { type: 'STRING', description: 'Matches temp_id in students array.' },
+              Date: { type: 'STRING', description: 'YYYY-MM-DD' },
+              Event_or_Activity: { type: 'STRING', enum: EVENTS },
+              Pillar_Role: { type: 'STRING', enum: PILLAR_ROLES },
+              Remarks: { type: 'STRING' }
             },
             required: ['student_ref', 'Date', 'Event_or_Activity', 'Pillar_Role', 'Remarks']
           }
         },
         reminders: {
-          type: 'array',
+          type: 'ARRAY',
           items: {
-            type: 'object',
+            type: 'OBJECT',
             properties: {
-              student_ref: { type: 'string', description: 'Matches temp_id in students array.' },
-              Date_Logged: { type: 'string', description: 'YYYY-MM-DD' },
-              Feedback_Expectation: { type: 'string' },
-              Action_Needed: { type: 'string' },
-              Reminder_Date: { type: 'string', description: 'YYYY-MM-DD' },
-              Status: { type: 'string', enum: ['Pending'] }
+              student_ref: { type: 'STRING', description: 'Matches temp_id in students array.' },
+              Date_Logged: { type: 'STRING', description: 'YYYY-MM-DD' },
+              Feedback_Expectation: { type: 'STRING' },
+              Action_Needed: { type: 'STRING' },
+              Reminder_Date: { type: 'STRING', description: 'YYYY-MM-DD' },
+              Status: { type: 'STRING', enum: ['Pending'] }
             },
             required: ['student_ref', 'Date_Logged', 'Feedback_Expectation', 'Action_Needed', 'Reminder_Date', 'Status']
           }
@@ -2928,7 +3027,7 @@
       `Today's date is ${todayISO()}. Convert relative dates like "today", "tomorrow", "kal", or "next week" into YYYY-MM-DD based on today's date.`,
       'Always match against the provided existing Students_Master list first (check Student_Name, Class_Sec, Father_Name, fuzzy spelling variations like Aarav/Arav, Rohan/Rohan Malik).',
       'If a matching student exists, set match_status="existing" and existing_student_id to their exact Student_ID.',
-      'If no existing student matches, set match_status="new", existing_student_id=null, and fill all known details (default School to "LHPS Bhiwani", Admission_Type to "Old", Grade to "B" if unspecified).',
+      'If no existing student matches, set match_status="new", existing_student_id="", and fill all known details (default School to "LHPS Bhiwani", Admission_Type to "Old", Grade to "B" if unspecified).',
       'Extract participation activities into participation_logs and parent feedback/requests/follow-ups into reminders with Status="Pending".',
       'Infer relevant Talent_Tags (Anchoring, Confidence, Speaking, Activities, Club) mentioned in the note.',
       `Use only allowed enum values: School=${JSON.stringify(SCHOOLS)}, Event_or_Activity=${JSON.stringify(EVENTS)}, Pillar_Role=${JSON.stringify(PILLAR_ROLES)}, Talent_Tags=${JSON.stringify(TALENT_TAGS)}, Grade=${JSON.stringify(GRADES)}, Admission_Type=${JSON.stringify(ADMISSION_TYPES)}.`,
@@ -2965,21 +3064,8 @@
     return fenceMatch ? fenceMatch[1].trim() : trimmed;
   }
 
-  function extractJsonFromInteractionsResponse(data) {
-    let rawText = '';
-    if (Array.isArray(data?.steps)) {
-      const modelSteps = data.steps.filter((step) => step && step.type === 'model_output');
-      const lastStep = modelSteps[modelSteps.length - 1];
-      if (lastStep && Array.isArray(lastStep.content)) {
-        rawText = lastStep.content
-          .filter((item) => item && item.type === 'text' && typeof item.text === 'string')
-          .map((item) => item.text)
-          .join('');
-      }
-    }
-    if (!rawText && typeof data?.output_text === 'string') {
-      rawText = data.output_text;
-    }
+  function extractJsonFromGenerateContentResponse(data) {
+    const rawText = extractTextFromGenerateContentResponse(data);
     if (!rawText) {
       throw new Error('Gemini returned an empty response. Please try again.');
     }
@@ -2987,8 +3073,8 @@
   }
 
   async function callGeminiApi(rawNote) {
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
+    const cleanKey = cleanGeminiApiKey(getGeminiApiKey());
+    if (!cleanKey) {
       state.aiError = 'Please add your Gemini API Key in Settings first — or use "Paste JSON Manually" below.';
       renderAiEntryTab();
       return;
@@ -3005,39 +3091,47 @@
     renderAiEntryTab();
 
     const model = getGeminiModel();
+    let httpStatus = null;
     try {
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      const url = buildGeminiEndpointUrl(model, cleanKey);
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-          'Api-Revision': '2026-05-20'
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          model,
-          store: false,
-          system_instruction: buildAiSystemPrompt(),
-          input: buildAiUserPrompt(rawNote),
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: buildAiJsonSchema()
+          system_instruction: {
+            parts: [{ text: buildAiSystemPrompt() }]
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: buildAiUserPrompt(rawNote) }]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: buildAiJsonSchema()
           }
         })
       });
+      httpStatus = response.status;
 
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const msg = body?.error?.message || `Gemini API returned HTTP ${response.status}.`;
-        throw new Error(msg);
+        const msg = body?.error?.message || body?.error?.status || response.statusText || 'Request rejected';
+        throw new Error(`HTTP ${httpStatus}: ${msg}`);
       }
 
-      const parsed = extractJsonFromInteractionsResponse(body);
+      const parsed = extractJsonFromGenerateContentResponse(body);
       state.aiPreview = normalizeAiPayload(parsed);
       state.aiError = '';
       showToast('Note parsed — review & confirm below');
     } catch (err) {
-      state.aiError = err?.message || 'Could not process note with Gemini. Please check your API key and try again.';
+      const errName = err?.name || 'Error';
+      const errMsg = err?.message || 'Could not process note with Gemini.';
+      const statusSuffix = httpStatus !== null && !errMsg.includes(`HTTP ${httpStatus}`) ? ` (HTTP ${httpStatus})` : httpStatus === null ? ' (No HTTP response)' : '';
+      state.aiError = `${errName}: ${errMsg}${statusSuffix}`;
     } finally {
       state.aiLoading = false;
       renderAiEntryTab();
@@ -3973,7 +4067,12 @@
     document.getElementById('settingsForm').addEventListener('submit', handleSettingsSubmit);
     document.getElementById('settingsApiKey').addEventListener('input', (e) => {
       updateSettingsStatusPreview(e.target.value);
+      setSettingsTestBanner('', '');
     });
+    document.getElementById('settingsModelSelect').addEventListener('change', () => {
+      setSettingsTestBanner('', '');
+    });
+    document.getElementById('testGeminiConnBtn').addEventListener('click', testGeminiConnection);
     document.getElementById('toggleApiKeyVisibilityBtn').addEventListener('click', () => {
       const inp = document.getElementById('settingsApiKey');
       const showing = inp.type === 'text';
@@ -3985,6 +4084,7 @@
       document.getElementById('settingsApiKey').value = '';
       localStorage.removeItem(STORAGE_KEYS.geminiApiKey);
       updateSettingsStatusPreview('');
+      setSettingsTestBanner('', '');
       showToast('Gemini API key removed', 'info');
       if (state.tab === 'ai') renderAiEntryTab();
     });
