@@ -30,9 +30,36 @@
     'LHIS': 'LHIS'
   };
 
-  const ADMISSION_TYPES = ['Old', 'New', 'Nur', 'UKG'];
+  const ADMISSION_TYPES = [
+    'Old',
+    'New',
+    'Pre-Nur',
+    'Nur',
+    'LKG',
+    'UKG',
+    '1st',
+    '2nd',
+    '3rd',
+    '4th',
+    '5th',
+    '6th',
+    '7th',
+    '8th',
+    '9th'
+  ];
   const GRADES = ['A+', 'A', 'B+', 'B', 'C'];
-  const TALENT_TAGS = ['Anchoring', 'Confidence', 'Speaking', 'Activities', 'Club'];
+  const TALENT_TAGS = [
+    'Anchoring',
+    'Drama',
+    'Confidence',
+    'Singing',
+    'Speech',
+    'PTM Activity',
+    'Promotional Video',
+    'Activity',
+    'Speaking',
+    'Club'
+  ];
   const EVENTS = ['PTM', 'Anchoring', 'Classroom Video', 'Group Discussion', 'Special Event'];
   const PILLAR_ROLES = ['Performance', 'Stage Support', 'Academic Showcase', 'Creative', 'Literary'];
 
@@ -209,16 +236,25 @@
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
+  function normalizeTalentTagLabel(tag) {
+    const clean = String(tag || '').trim();
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+    if (lower === 'activities') return 'Activity';
+    const canonical = TALENT_TAGS.find((t) => t.toLowerCase() === lower);
+    return canonical || clean;
+  }
+
   function normalizeTalentTags(raw) {
     if (Array.isArray(raw)) {
-      return [...new Set(raw.map((t) => String(t).trim()).filter(Boolean))];
+      return [...new Set(raw.map(normalizeTalentTagLabel).filter(Boolean))];
     }
     if (typeof raw === 'string') {
       return [
         ...new Set(
           raw
             .split(/[,;|]/)
-            .map((t) => t.trim())
+            .map(normalizeTalentTagLabel)
             .filter(Boolean)
         )
       ];
@@ -412,7 +448,7 @@
         Grade: 'B+',
         Category_Status: 'Performers',
         Parent_Phone: '9896012345',
-        Talent_Tags: ['Activities', 'Club']
+        Talent_Tags: ['Activity', 'Club']
       },
       {
         Student_ID: 'LHCSB-3G-01',
@@ -425,7 +461,7 @@
         Grade: 'C',
         Category_Status: 'Less performers',
         Parent_Phone: '9416098765',
-        Talent_Tags: ['Activities']
+        Talent_Tags: ['Activity']
       }
     ];
 
@@ -1356,15 +1392,18 @@
             <span class="font-semibold text-slate-800">${escapeHtml(s.Father_Name)}</span>
           </div>
         </div>
-        ${
-          s.Talent_Tags && s.Talent_Tags.length > 0
-            ? `<div class="mt-2.5 flex flex-wrap gap-1.5">
-                ${s.Talent_Tags.map(
-                  (tag) => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 text-brand-700 border border-brand-100">${escapeHtml(tag)}</span>`
-                ).join('')}
-              </div>`
-            : `<p class="mt-2 text-[11px] text-slate-400">No talent tags selected yet.</p>`
-        }
+        <div class="mt-3 pt-3 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-semibold text-slate-500">Talent Tags <span class="font-normal text-slate-400">(tap to toggle)</span></span>
+            <span class="text-[10px] font-semibold text-brand-700 tabular-nums">${(s.Talent_Tags || []).length} selected</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${TALENT_TAGS.map((tag) => {
+              const active = (s.Talent_Tags || []).includes(tag);
+              return `<button type="button" data-detail-toggle-tag="${escapeHtml(tag)}" class="chip-btn px-2.5 py-1 rounded-full text-[11px] font-semibold border ${active ? 'bg-brand-600 text-white border-brand-600 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}">${escapeHtml(tag)}</button>`;
+            }).join('')}
+          </div>
+        </div>
       </div>
 
       <!-- Segmented Tabs for Related Tables -->
@@ -1389,6 +1428,16 @@
     });
     content.querySelector('#deleteDetailStudentBtn').addEventListener('click', () => {
       confirmDeleteStudent(s);
+    });
+    content.querySelectorAll('[data-detail-toggle-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tag = btn.dataset.detailToggleTag;
+        const current = Array.isArray(s.Talent_Tags) ? s.Talent_Tags : [];
+        s.Talent_Tags = current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag];
+        saveAllData();
+        renderStudentDetail();
+        renderActiveTab();
+      });
     });
     content.querySelector('#copyPhoneBtn').addEventListener('click', () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2453,9 +2502,21 @@
   function parseAdmissionTypeFlexible(raw) {
     const val = String(raw || '').trim();
     if (!val) return 'Old';
-    const lower = val.toLowerCase();
-    if (lower.includes('nur')) return 'Nur';
+    const exact = ADMISSION_TYPES.find((a) => a.toLowerCase() === val.toLowerCase());
+    if (exact) return exact;
+
+    const lower = val.toLowerCase().replace(/[\s_]+/g, ' ');
+    if (/pre[\s\-]*nur/i.test(lower)) return 'Pre-Nur';
+    if (lower.includes('lkg')) return 'LKG';
     if (lower.includes('ukg')) return 'UKG';
+    if (lower.includes('nur')) return 'Nur';
+
+    const classNumMatch = lower.match(/\b([1-9])(?:st|nd|rd|th)?\b/);
+    if (classNumMatch) {
+      const ordinals = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th', 6: '6th', 7: '7th', 8: '8th', 9: '9th' };
+      return ordinals[classNumMatch[1]];
+    }
+
     if (lower.includes('new') || lower.includes('fresh') || lower.includes('join')) return 'New';
     if (lower.includes('old') || lower.includes('exist') || lower.includes('continu')) return 'Old';
     return val;
@@ -3029,7 +3090,7 @@
       'If a matching student exists, set match_status="existing" and existing_student_id to their exact Student_ID.',
       'If no existing student matches, set match_status="new", existing_student_id="", and fill all known details (default School to "LHPS Bhiwani", Admission_Type to "Old", Grade to "B" if unspecified).',
       'Extract participation activities into participation_logs and parent feedback/requests/follow-ups into reminders with Status="Pending".',
-      'Infer relevant Talent_Tags (Anchoring, Confidence, Speaking, Activities, Club) mentioned in the note.',
+      `Infer relevant Talent_Tags (${TALENT_TAGS.join(', ')}) mentioned in the note.`,
       `Use only allowed enum values: School=${JSON.stringify(SCHOOLS)}, Event_or_Activity=${JSON.stringify(EVENTS)}, Pillar_Role=${JSON.stringify(PILLAR_ROLES)}, Talent_Tags=${JSON.stringify(TALENT_TAGS)}, Grade=${JSON.stringify(GRADES)}, Admission_Type=${JSON.stringify(ADMISSION_TYPES)}.`,
       'Return clean JSON matching the requested schema.'
     ].join('\n');
