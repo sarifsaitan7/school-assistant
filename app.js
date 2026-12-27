@@ -81,6 +81,7 @@
     aiLastSaved: null, // { summary, studentId, studentName, hasReminders }
     aiListening: false,
     speechRecognition: null,
+    csvImportSchool: 'LHPS Bhiwani',
     deferredInstallPrompt: null,
     toastTimer: null
   };
@@ -1978,11 +1979,18 @@
 
       <!-- Google Sheets CSV Sync -->
       <div class="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-card mb-4">
-        <h2 class="text-sm font-bold text-slate-900">Google Sheets CSV (Students_Master)</h2>
-        <p class="text-xs text-slate-500 mt-0.5 mb-2">Matches the exact column headers so you can import/export directly with Google Sheets or Excel.</p>
-        <div class="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 mb-3.5 overflow-x-auto no-scrollbar">
-          <code class="text-[10px] text-slate-600 whitespace-nowrap">${CSV_COLUMNS.join(', ')}</code>
+        <h2 class="text-sm font-bold text-slate-900">Google Sheets CSV (All Sections &amp; Master)</h2>
+        <p class="text-xs text-slate-500 mt-0.5 mb-3">Upload raw <strong>"All Sections"</strong> exports directly (auto-skips titles, detects section rows, maps Status/Grades) or exact <code class="text-[11px] bg-slate-100 px-1 rounded">Students_Master</code> CSVs.</p>
+
+        <div class="mb-3">
+          <label for="csvImportSchoolSelect" class="block text-xs font-semibold text-slate-700 mb-1">Select School for CSV Import</label>
+          <select id="csvImportSchoolSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600">
+            ${SCHOOLS.map(
+              (sc) => `<option value="${escapeHtml(sc)}" ${state.csvImportSchool === sc ? 'selected' : ''}>${escapeHtml(sc)}</option>`
+            ).join('')}
+          </select>
         </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button id="importCsvBtn" type="button" class="tap-scale inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">
             ${ICONS.upload} Import Students CSV
@@ -1991,9 +1999,12 @@
             ${ICONS.download} Export CSV
           </button>
         </div>
-        <button id="downloadCsvTemplateBtn" type="button" class="mt-2.5 text-xs font-semibold text-brand-700 hover:underline inline-flex items-center gap-1">
-          ${ICONS.download} Download CSV Template
-        </button>
+        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <button id="downloadCsvTemplateBtn" type="button" class="text-xs font-semibold text-brand-700 hover:underline inline-flex items-center gap-1">
+            ${ICONS.download} Download CSV Template
+          </button>
+          <span class="text-[10px] text-slate-400">IDs: <code class="bg-slate-100 px-1 rounded">[CODE]-[Class]-[Roll]</code></span>
+        </div>
       </div>
 
       <!-- Install on Android -->
@@ -2027,6 +2038,9 @@
     container.querySelector('#importJsonBtn').addEventListener('click', () => {
       document.getElementById('importJsonInput').value = '';
       document.getElementById('importJsonInput').click();
+    });
+    container.querySelector('#csvImportSchoolSelect').addEventListener('change', (e) => {
+      state.csvImportSchool = e.target.value;
     });
     container.querySelector('#exportCsvBtn').addEventListener('click', exportStudentsCsv);
     container.querySelector('#importCsvBtn').addEventListener('click', () => {
@@ -2295,103 +2309,471 @@
     return rows.filter((r) => r.some((c) => c.trim() !== ''));
   }
 
+  function sanitizeClassForImportId(classSec) {
+    const clean = String(classSec || '')
+      .replace(/\s+/g, '')
+      .replace(/[^A-Za-z0-9]/g, '');
+    return clean || 'GEN';
+  }
+
+  function sanitizeRollForImportId(rollNo, fallbackNum) {
+    const raw = String(rollNo || '').trim();
+    if (!raw) return String(fallbackNum);
+    if (/^\d+$/.test(raw)) return String(parseInt(raw, 10));
+    const clean = raw.replace(/[^A-Za-z0-9]/g, '');
+    return clean || String(fallbackNum);
+  }
+
+  function buildImportStudentId(school, classSec, rollNo, fallbackNum) {
+    return `${getSchoolCode(school)}-${sanitizeClassForImportId(classSec)}-${sanitizeRollForImportId(rollNo, fallbackNum)}`;
+  }
+
+  function normalizeCsvHeaderToken(cell) {
+    return String(cell || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
+  }
+
+  function buildFlexibleColumnMap(row) {
+    const map = {};
+    row.forEach((cell, idx) => {
+      const tok = normalizeCsvHeaderToken(cell);
+      if (!tok) return;
+
+      if (map.studentId === undefined && (tok === 'studentid' || tok === 'id' && row.some((c) => normalizeCsvHeaderToken(c) === 'studentname'))) {
+        map.studentId = idx;
+      } else if (map.rollExact === undefined && (tok === 'rollno' || tok === 'rollnumber' || tok === 'roll')) {
+        map.rollExact = idx;
+      } else if (map.sno === undefined && (tok === 'sno' || tok === 'srno' || tok === 'serialno' || tok === 'serialnumber' || tok === 'serial' || tok === 'slno')) {
+        map.sno = idx;
+      } else if (map.name === undefined && (tok === 'studentname' || tok === 'name' || tok === 'pupilname' || tok === 'candidatename' || tok === 'names')) {
+        map.name = idx;
+      } else if (map.father === undefined && (tok === 'fathername' || tok === 'fathersname' || tok === 'father' || tok === 'parentname')) {
+        map.father = idx;
+      } else if (map.admission === undefined && (tok === 'admissiontype' || tok === 'admission' || tok === 'joining' || tok === 'joiningstatus' || tok === 'admtype' || tok === 'adm' || tok === 'oldnew' || tok === 'joiningtype')) {
+        map.admission = idx;
+      } else if (map.grade === undefined && (tok === 'grade' || tok === 'grades')) {
+        map.grade = idx;
+      } else if (map.status === undefined && (tok === 'status' || tok === 'categorystatus' || tok === 'category' || tok === 'performance' || tok === 'performancestatus' || tok === 'result')) {
+        map.status = idx;
+      } else if (map.phone === undefined && (tok === 'parentphone' || tok === 'phone' || tok === 'phoneno' || tok === 'mobile' || tok === 'mobileno' || tok === 'contact' || tok === 'contactno' || tok === 'whatsapp')) {
+        map.phone = idx;
+      } else if (map.school === undefined && tok === 'school') {
+        map.school = idx;
+      } else if (map.classSec === undefined && (tok === 'classsec' || tok === 'classsection' || tok === 'section' || tok === 'class' || tok === 'cls')) {
+        map.classSec = idx;
+      } else if (map.talentTags === undefined && (tok === 'talenttags' || tok === 'tags' || tok === 'talents' || tok === 'skills')) {
+        map.talentTags = idx;
+      }
+    });
+
+    if (map.rollExact !== undefined) map.roll = map.rollExact;
+    else if (map.sno !== undefined) map.roll = map.sno;
+    return map;
+  }
+
+  function isFlexibleHeaderRow(row) {
+    const map = buildFlexibleColumnMap(row);
+    const hasName = map.name !== undefined;
+    const hasRollOrId = map.roll !== undefined || map.studentId !== undefined;
+    return hasName && hasRollOrId;
+  }
+
+  function isSummaryOrNoiseRow(text) {
+    const lower = String(text || '').trim().toLowerCase();
+    if (!lower) return true;
+    if (/^(grand\s*total|sub\s*total|subtotal|total\b|summary\b|count\b|note\s*[:\-]|remarks\s*[:\-]|prepared\s+by|date\s*[:\-]|all\s+sections?\b|school\s*[:\-]|signature|performers?\s*[:\-]|less\s*performers?\s*[:\-]|page\s+\d)/i.test(lower)) {
+      return true;
+    }
+    return false;
+  }
+
+  function cleanSectionLabel(raw) {
+    let label = String(raw || '').trim();
+    // Strip trailing "(33 students)", "(28)", "- 30 students", etc.
+    label = label
+      .replace(/\(\s*\d+\s*(?:students?|studs?|boys?|girls?|total|entries?|records?)?\s*\)/gi, '')
+      .replace(/[-–—:]\s*\d+\s*(?:students?|studs?)\s*$/gi, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[:\-–—\s]+|[:\-–—\s]+$/g, '')
+      .trim();
+    return label;
+  }
+
+  function detectSectionHeader(row, colMap) {
+    if (!Array.isArray(row)) return null;
+    if (colMap && isFlexibleHeaderRow(row)) return null;
+
+    // If a Name column exists and is populated, this is likely a student row (not a section banner)
+    const nameVal = colMap && colMap.name !== undefined ? String(row[colMap.name] || '').trim() : '';
+    if (nameVal) return null;
+
+    const nonEmpty = row.map((c) => String(c || '').trim()).filter(Boolean);
+    if (nonEmpty.length === 0) return null;
+
+    // Ignore rows with many populated cells that look like summary metrics instead of merged section banners
+    if (nonEmpty.length > 2) return null;
+
+    const primary = nonEmpty[0];
+    if (primary.length > 50 || isSummaryOrNoiseRow(primary)) return null;
+
+    // Explicit keyword prefix: "Section 4A (33 students)", "Section: 1st Rose", "Class 7E", "Sec - 1A"
+    const prefixMatch = primary.match(/^(?:section|sec|class|cls|std)\.?\s*[:\-–—]?\s*(.+)$/i);
+    if (prefixMatch) {
+      const cleaned = cleanSectionLabel(prefixMatch[1]);
+      if (cleaned && cleaned.length <= 24 && !isSummaryOrNoiseRow(cleaned)) {
+        return cleaned;
+      }
+      return null;
+    }
+
+    // Standalone section/class name when Name column is empty: "1A", "4B", "7E", "1st Rose", "UKG", "Nur"
+    const standaloneCandidate = cleanSectionLabel(primary);
+    if (
+      standaloneCandidate &&
+      standaloneCandidate.length <= 20 &&
+      /^(?:nur|nursery|lkg|ukg|prep)(?:\s*[A-Za-z0-9]+)?$/i.test(standaloneCandidate)
+    ) {
+      return standaloneCandidate;
+    }
+
+    if (
+      standaloneCandidate &&
+      standaloneCandidate.length <= 20 &&
+      /^\d{1,2}(?:st|nd|rd|th)?\s*[-–—]?\s*[A-Za-z][A-Za-z0-9\s]{0,14}$/i.test(standaloneCandidate) &&
+      !/^\d+\s*(?:students?|boys?|girls?|total|performers?|less)$/i.test(standaloneCandidate)
+    ) {
+      return standaloneCandidate;
+    }
+
+    return null;
+  }
+
+  function parseAdmissionTypeFlexible(raw) {
+    const val = String(raw || '').trim();
+    if (!val) return 'Old';
+    const lower = val.toLowerCase();
+    if (lower.includes('nur')) return 'Nur';
+    if (lower.includes('ukg')) return 'UKG';
+    if (lower.includes('new') || lower.includes('fresh') || lower.includes('join')) return 'New';
+    if (lower.includes('old') || lower.includes('exist') || lower.includes('continu')) return 'Old';
+    return val;
+  }
+
+  function parseStatusAndGrade(statusRaw, gradeRaw) {
+    const s = String(statusRaw || '').trim();
+    const g = String(gradeRaw || '').trim();
+
+    const extractLetterGrade = (val) => {
+      const up = String(val || '').trim().toUpperCase();
+      if (GRADES.includes(up)) return up;
+      const m = up.match(/^(A\+|B\+|A|B|C)\b/);
+      return m ? m[1] : null;
+    };
+
+    const gLetter = extractLetterGrade(g);
+    const sLetter = extractLetterGrade(s);
+    const combinedLower = `${s} ${g}`.toLowerCase();
+
+    // Explicit letter grade in Grade column takes priority
+    if (gLetter) {
+      return {
+        Grade: gLetter,
+        Category_Status: computeCategoryStatus(gLetter)
+      };
+    }
+
+    // Explicit "Less" / "Less performers"
+    if (combinedLower.includes('less')) {
+      return {
+        Grade: 'C',
+        Category_Status: 'Less performers'
+      };
+    }
+
+    // Explicit "Performers" (and not "Less")
+    if (combinedLower.includes('performer')) {
+      return {
+        Grade: 'B',
+        Category_Status: 'Performers'
+      };
+    }
+
+    // Letter grade placed in the Status column
+    if (sLetter) {
+      return {
+        Grade: sLetter,
+        Category_Status: computeCategoryStatus(sLetter)
+      };
+    }
+
+    // Fallback default
+    return {
+      Grade: 'B',
+      Category_Status: 'Performers'
+    };
+  }
+
+  function parseStudentsCsvSmart(text, selectedSchool) {
+    const rows = parseCsvRFC4180(String(text || ''));
+    if (rows.length === 0) {
+      return { error: 'CSV file is empty.' };
+    }
+
+    const schoolDefault = selectedSchool || SCHOOLS[0];
+    let colMap = null;
+    let currentSection = '';
+    let isStandardMaster = false;
+    let skippedRows = 0;
+    let duplicatesInFile = 0;
+
+    const imported = [];
+    const seenIds = new Set();
+    const sectionCounts = {};
+    const sectionAutoRoll = {};
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+
+      // Before locating the main header row, capture any section banner and skip title/summary rows
+      if (!colMap) {
+        if (isFlexibleHeaderRow(r)) {
+          colMap = buildFlexibleColumnMap(r);
+          isStandardMaster = colMap.studentId !== undefined && colMap.classSec !== undefined;
+          continue;
+        }
+        const earlySec = detectSectionHeader(r, null);
+        if (earlySec) currentSection = earlySec;
+        continue;
+      }
+
+      // Skip repeated column header rows inside merged multi-section exports (and refresh column map in case columns changed)
+      if (isFlexibleHeaderRow(r)) {
+        colMap = buildFlexibleColumnMap(r);
+        continue;
+      }
+
+      // Check for section header rows (e.g., "Section 4A (33 students)", "Section: 1st Rose", or "1A")
+      const detectedSec = detectSectionHeader(r, colMap);
+      if (detectedSec) {
+        currentSection = detectedSec;
+        continue;
+      }
+
+      const studentName = colMap.name !== undefined ? String(r[colMap.name] || '').trim() : '';
+      const rollRawCheck = colMap.roll !== undefined ? String(r[colMap.roll] || '').trim() : '';
+      if (
+        !studentName ||
+        isSummaryOrNoiseRow(studentName) ||
+        (rollRawCheck && isSummaryOrNoiseRow(rollRawCheck)) ||
+        /^\d+\s*(?:students?|boys?|girls?|total)?$/i.test(studentName)
+      ) {
+        skippedRows++;
+        continue;
+      }
+
+      const rollRaw = colMap.roll !== undefined ? String(r[colMap.roll] || '').trim() : '';
+      const rowSchool = (colMap.school !== undefined ? String(r[colMap.school] || '').trim() : '') || '';
+      const school = isStandardMaster && rowSchool ? rowSchool : schoolDefault;
+
+      const rowClass = colMap.classSec !== undefined ? String(r[colMap.classSec] || '').trim() : '';
+      const classSec = rowClass || currentSection || 'GEN';
+
+      sectionAutoRoll[classSec] = (sectionAutoRoll[classSec] || 0) + 1;
+      const fallbackNum = sectionAutoRoll[classSec];
+      const rollNo = rollRaw || String(fallbackNum);
+
+      const rawId = colMap.studentId !== undefined ? String(r[colMap.studentId] || '').trim() : '';
+      const studentId = rawId || buildImportStudentId(school, classSec, rollNo, fallbackNum);
+
+      if (seenIds.has(studentId)) {
+        duplicatesInFile++;
+        continue;
+      }
+      seenIds.add(studentId);
+
+      const admissionRaw = colMap.admission !== undefined ? String(r[colMap.admission] || '').trim() : '';
+      const statusRaw = colMap.status !== undefined ? String(r[colMap.status] || '').trim() : '';
+      const gradeRaw = colMap.grade !== undefined ? String(r[colMap.grade] || '').trim() : '';
+      const { Grade, Category_Status } = parseStatusAndGrade(statusRaw, gradeRaw);
+
+      const rec = {
+        Student_ID: studentId,
+        School: school,
+        Class_Sec: classSec,
+        Roll_No: rollNo,
+        Student_Name: studentName,
+        Father_Name: colMap.father !== undefined ? String(r[colMap.father] || '').trim() : '',
+        Admission_Type: parseAdmissionTypeFlexible(admissionRaw),
+        Grade,
+        Category_Status,
+        Parent_Phone: colMap.phone !== undefined ? String(r[colMap.phone] || '').trim() : '',
+        Talent_Tags: colMap.talentTags !== undefined ? normalizeTalentTags(r[colMap.talentTags]) : []
+      };
+
+      imported.push(rec);
+      sectionCounts[classSec] = (sectionCounts[classSec] || 0) + 1;
+    }
+
+    if (!colMap) {
+      return { error: 'Could not find a header row containing "S.No." (or "Roll No.") and "Name".' };
+    }
+    if (imported.length === 0) {
+      return { error: 'No valid student rows were found below the header row.' };
+    }
+
+    return {
+      students: imported,
+      school: schoolDefault,
+      sectionCounts,
+      sectionList: Object.keys(sectionCounts),
+      performersCount: imported.filter((s) => s.Category_Status === 'Performers').length,
+      lessPerformersCount: imported.filter((s) => s.Category_Status === 'Less performers').length,
+      skippedRows,
+      duplicatesInFile,
+      isStandardMaster
+    };
+  }
+
   function handleCsvFileSelected(file) {
     if (!file) return;
+    const schoolSelect = document.getElementById('csvImportSchoolSelect');
+    const selectedSchool = (schoolSelect && schoolSelect.value) || state.csvImportSchool || SCHOOLS[0];
+    state.csvImportSchool = selectedSchool;
+
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const rows = parseCsvRFC4180(String(reader.result || ''));
-        if (rows.length < 2) {
-          showToast('CSV file has no data rows', 'error');
+        const result = parseStudentsCsvSmart(String(reader.result || ''), selectedSchool);
+        if (result.error) {
+          showToast(result.error, 'error');
           return;
         }
 
-        const headerMap = {};
-        rows[0].forEach((h, idx) => {
-          headerMap[h.trim().toLowerCase().replace(/\s+/g, '_')] = idx;
-        });
+        const existingIds = new Set(state.students.map((s) => s.Student_ID));
+        const duplicatesInDb = result.students.filter((s) => existingIds.has(s.Student_ID));
+        const newCount = result.students.length - duplicatesInDb.length;
+        const secCount = result.sectionList.length;
 
-        const getCol = (row, colName) => {
-          const idx = headerMap[colName.toLowerCase()];
-          return idx !== undefined && row[idx] !== undefined ? row[idx].trim() : '';
-        };
+        const sectionChipsHtml = result.sectionList
+          .map(
+            (sec) =>
+              `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(sec)} <span class="text-slate-400 tabular-nums">(${result.sectionCounts[sec]})</span></span>`
+          )
+          .join('');
 
-        const imported = [];
-        const tempList = [...state.students];
-        let skipped = 0;
-
-        for (let i = 1; i < rows.length; i++) {
-          const r = rows[i];
-          const studentName = getCol(r, 'Student_Name');
-          if (!studentName) {
-            skipped++;
-            continue;
-          }
-          const school = getCol(r, 'School') || SCHOOLS[0];
-          const classSec = getCol(r, 'Class_Sec') || 'GEN';
-          let studentId = getCol(r, 'Student_ID');
-          if (!studentId) {
-            studentId = generateStudentId(school, classSec, tempList);
-          }
-
-          const grade = normalizeGrade(getCol(r, 'Grade') || 'B');
-          const rec = {
-            Student_ID: studentId,
-            School: school,
-            Class_Sec: classSec,
-            Roll_No: getCol(r, 'Roll_No'),
-            Student_Name: studentName,
-            Father_Name: getCol(r, 'Father_Name'),
-            Admission_Type: ADMISSION_TYPES.includes(getCol(r, 'Admission_Type'))
-              ? getCol(r, 'Admission_Type')
-              : 'Old',
-            Grade: grade,
-            Category_Status: computeCategoryStatus(grade),
-            Parent_Phone: getCol(r, 'Parent_Phone'),
-            Talent_Tags: normalizeTalentTags(getCol(r, 'Talent_Tags'))
-          };
-          imported.push(rec);
-          tempList.push(rec);
-        }
-
-        if (imported.length === 0) {
-          showToast('No valid student rows found in CSV', 'error');
-          return;
-        }
+        const sampleRowsHtml = result.students
+          .slice(0, 6)
+          .map(
+            (s) => `
+            <tr class="border-t border-slate-100">
+              <td class="py-1.5 pr-2 font-mono text-[10px] text-slate-500 whitespace-nowrap">${escapeHtml(s.Student_ID)}</td>
+              <td class="py-1.5 pr-2 font-semibold text-slate-800">${escapeHtml(s.Student_Name)}</td>
+              <td class="py-1.5 pr-2 text-slate-600 whitespace-nowrap">${escapeHtml(s.Class_Sec)}</td>
+              <td class="py-1.5 whitespace-nowrap">
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${s.Category_Status === 'Performers' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${escapeHtml(s.Category_Status === 'Performers' ? 'Performer' : 'Less perf.')}</span>
+              </td>
+            </tr>`
+          )
+          .join('');
 
         openConfirmModal({
-          title: 'Import Students CSV',
+          title: 'CSV Import Preview',
           bodyHtml: `
-            <p class="mb-2">Ready to import <strong>${imported.length}</strong> student${imported.length === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} blank row${skipped === 1 ? '' : 's'} skipped)` : ''}.</p>
-            <p class="text-xs text-slate-500">Missing <code>Student_ID</code> values are auto-generated and <code>Category_Status</code> is auto-calculated from Grade.</p>
-            <p class="mt-2 text-xs text-slate-500"><strong>Merge / Update</strong> keeps existing logs &amp; reminders. <strong>Replace Students</strong> overwrites <code>Students_Master</code>.</p>
+            <div class="rounded-xl bg-brand-50 border border-brand-200 p-3 text-xs text-brand-900 font-semibold leading-snug">
+              Found <strong>${result.students.length}</strong> student${result.students.length === 1 ? '' : 's'} across <strong>${secCount}</strong> section${secCount === 1 ? '' : 's'} (<span class="text-emerald-700">${result.performersCount} Performers</span>, <span class="text-rose-700">${result.lessPerformersCount} Less performers</span>) for <strong>${escapeHtml(selectedSchool)}</strong>
+            </div>
+
+            <div class="mt-2.5 flex flex-wrap gap-1">${sectionChipsHtml}</div>
+
+            ${
+              duplicatesInDb.length > 0
+                ? `
+              <div class="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                <p class="font-semibold">${duplicatesInDb.length} matching Student_ID${duplicatesInDb.length === 1 ? '' : 's'} already exist in LocalStorage (${newCount} brand new).</p>
+                <label class="mt-2 flex items-start gap-2 cursor-pointer select-none">
+                  <input id="csvOverwriteDuplicatesChk" type="checkbox" class="mt-0.5 rounded border-amber-400 text-brand-600 focus:ring-brand-500" />
+                  <span class="text-[11px] leading-snug">Overwrite / update existing students with matching <code>Student_ID</code> (leave unchecked to skip duplicates)</span>
+                </label>
+              </div>`
+                : ''
+            }
+
+            ${
+              result.duplicatesInFile > 0
+                ? `<p class="mt-2 text-[11px] text-amber-700">Skipped ${result.duplicatesInFile} duplicate ID row(s) inside the CSV file.</p>`
+                : ''
+            }
+
+            <div class="mt-3">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Sample Preview (${Math.min(6, result.students.length)} of ${result.students.length})</p>
+              <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white px-2.5">
+                <table class="w-full text-left text-[11px]">
+                  <thead>
+                    <tr class="text-[10px] text-slate-400 uppercase">
+                      <th class="py-1.5 pr-2">ID</th>
+                      <th class="py-1.5 pr-2">Name</th>
+                      <th class="py-1.5 pr-2">Class</th>
+                      <th class="py-1.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>${sampleRowsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+            <p class="mt-2.5 text-[11px] text-slate-500">Existing students from other schools will <strong>not</strong> be deleted.</p>
           `,
           buttons: [
             { label: 'Cancel' },
             {
-              label: 'Merge / Update',
-              className: 'px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700',
+              label: 'Confirm Import',
+              className: 'px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
               onClick: () => {
-                mergeByKey(state.students, imported, 'Student_ID');
+                const overwriteChk = document.getElementById('csvOverwriteDuplicatesChk');
+                const overwrite = Boolean(overwriteChk && overwriteChk.checked);
+                let added = 0;
+                let updated = 0;
+                let skippedDupes = 0;
+
+                result.students.forEach((incoming) => {
+                  const idx = state.students.findIndex((existing) => existing.Student_ID === incoming.Student_ID);
+                  if (idx !== -1) {
+                    if (overwrite) {
+                      state.students[idx] = {
+                        ...incoming,
+                        // Preserve any existing parent phone/father/tags if CSV left them blank
+                        Father_Name: incoming.Father_Name || state.students[idx].Father_Name || '',
+                        Parent_Phone: incoming.Parent_Phone || state.students[idx].Parent_Phone || '',
+                        Talent_Tags:
+                          incoming.Talent_Tags && incoming.Talent_Tags.length > 0
+                            ? [...new Set([...(state.students[idx].Talent_Tags || []), ...incoming.Talent_Tags])]
+                            : state.students[idx].Talent_Tags || []
+                      };
+                      updated++;
+                    } else {
+                      skippedDupes++;
+                    }
+                  } else {
+                    state.students.push(incoming);
+                    added++;
+                  }
+                });
+
                 saveAllData();
                 renderActiveTab();
-                showToast(`Imported ${imported.length} students`);
-              }
-            },
-            {
-              label: 'Replace Students',
-              className: 'px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-600 text-white hover:bg-brand-700',
-              onClick: () => {
-                state.students = imported;
-                saveAllData();
-                renderActiveTab();
-                showToast(`Replaced with ${imported.length} students`);
+
+                const msgParts = [];
+                if (added > 0) msgParts.push(`Added ${added}`);
+                if (updated > 0) msgParts.push(`updated ${updated}`);
+                if (skippedDupes > 0) msgParts.push(`skipped ${skippedDupes} duplicate${skippedDupes === 1 ? '' : 's'}`);
+                showToast(msgParts.length > 0 ? msgParts.join(', ') : 'No new students added');
               }
             }
           ]
         });
-      } catch {
-        showToast('Error reading CSV file', 'error');
+      } catch (err) {
+        showToast(err?.message || 'Error reading CSV file', 'error');
       }
     };
     reader.readAsText(file);
