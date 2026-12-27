@@ -11,8 +11,13 @@
     initialized: 'school_assistant_initialized',
     lastBackup: 'school_assistant_last_backup',
     geminiApiKey: 'school_assistant_gemini_api_key',
-    geminiModel: 'school_assistant_gemini_model'
+    geminiModel: 'school_assistant_gemini_model',
+    syncUrl: 'school_assistant_sync_url',
+    lastSynced: 'school_assistant_last_synced'
   };
+
+  const DEFAULT_SYNC_URL =
+    'https://script.google.com/macros/s/AKfycbziBrPjHy6Cl6gUZLknkhupyGMTPkb2jdunk9Ty8VNuumUMG9UyX9s9kgjXQG5xoLwTlg/exec';
 
   const DEFAULT_GEMINI_MODEL = 'gemini-helium';
   const GEMINI_MODELS = [
@@ -109,6 +114,7 @@
     aiListening: false,
     speechRecognition: null,
     csvImportSchool: 'LHPS Bhiwani',
+    isSyncing: false,
     deferredInstallPrompt: null,
     toastTimer: null
   };
@@ -1437,6 +1443,7 @@
         saveAllData();
         renderStudentDetail();
         renderActiveTab();
+        pushSheetUpsert('Students_Master', s);
       });
     });
     content.querySelector('#copyPhoneBtn').addEventListener('click', () => {
@@ -1483,6 +1490,7 @@
         showToast('Participation log added');
         renderStudentDetail();
         renderActiveTab();
+        pushSheetUpsert('Participation_Log', newLog);
       });
     }
     content.querySelectorAll('[data-delete-log]').forEach((btn) =>
@@ -1523,6 +1531,7 @@
         showToast('Parent reminder saved');
         renderStudentDetail();
         renderActiveTab();
+        pushSheetUpsert('Parent_Feedback_Reminders', newRem);
       });
     }
     content.querySelectorAll('[data-detail-toggle-rem]').forEach((btn) =>
@@ -1812,6 +1821,7 @@
     }
 
     renderActiveTab();
+    pushSheetUpsert('Students_Master', record);
   }
 
   function confirmDeleteStudent(student) {
@@ -1849,6 +1859,7 @@
     saveAllData();
     showToast(rem.Status === 'Done' ? 'Reminder marked Done' : 'Reminder reopened');
     renderActiveTab();
+    pushSheetUpsert('Parent_Feedback_Reminders', rem);
   }
 
   function renderReminders() {
@@ -1980,6 +1991,8 @@
   function renderDataTab() {
     const container = document.getElementById('view-data');
     const lastBackup = localStorage.getItem(STORAGE_KEYS.lastBackup);
+    const lastSynced = localStorage.getItem(STORAGE_KEYS.lastSynced);
+    const hasSyncUrl = Boolean(getSyncUrl());
     const bytes = estimateStorageBytes();
 
     container.innerHTML = `
@@ -1987,8 +2000,8 @@
       <div class="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-card mb-4">
         <div class="flex items-center justify-between gap-2 mb-3">
           <div>
-            <h2 class="text-sm font-bold text-slate-900">LocalStorage Database</h2>
-            <p class="text-[11px] text-slate-500">All 3 tables saved offline on this device</p>
+            <h2 class="text-sm font-bold text-slate-900">LocalStorage &amp; Cloud Sync</h2>
+            <p class="text-[11px] text-slate-500">${hasSyncUrl ? 'Synced with team Google Sheet' : 'Offline-only (no Sync URL set)'}</p>
           </div>
           <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 tabular-nums">${formatBytes(bytes)}</span>
         </div>
@@ -2007,9 +2020,10 @@
             <span class="block text-[11px] font-semibold text-slate-600">Reminders</span>
           </div>
         </div>
-        <p class="mt-2.5 text-[11px] text-slate-400">
-          Last backup exported: <span class="font-medium text-slate-600">${lastBackup ? escapeHtml(lastBackup) : 'Not exported yet'}</span>
-        </p>
+        <div class="mt-2.5 space-y-1 text-[11px] text-slate-400">
+          <p>Last team sync: <span class="font-medium text-emerald-700">${lastSynced ? escapeHtml(lastSynced) : 'Not synced yet'}</span></p>
+          <p>Last JSON backup: <span class="font-medium text-slate-600">${lastBackup ? escapeHtml(lastBackup) : 'Not exported yet'}</span></p>
+        </div>
       </div>
 
       <!-- Full JSON Backup -->
@@ -2796,12 +2810,13 @@
                 let added = 0;
                 let updated = 0;
                 let skippedDupes = 0;
+                const recordsToSync = [];
 
                 result.students.forEach((incoming) => {
                   const idx = state.students.findIndex((existing) => existing.Student_ID === incoming.Student_ID);
                   if (idx !== -1) {
                     if (overwrite) {
-                      state.students[idx] = {
+                      const mergedRec = {
                         ...incoming,
                         // Preserve any existing parent phone/father/tags if CSV left them blank
                         Father_Name: incoming.Father_Name || state.students[idx].Father_Name || '',
@@ -2811,12 +2826,15 @@
                             ? [...new Set([...(state.students[idx].Talent_Tags || []), ...incoming.Talent_Tags])]
                             : state.students[idx].Talent_Tags || []
                       };
+                      state.students[idx] = mergedRec;
+                      recordsToSync.push(mergedRec);
                       updated++;
                     } else {
                       skippedDupes++;
                     }
                   } else {
                     state.students.push(incoming);
+                    recordsToSync.push(incoming);
                     added++;
                   }
                 });
@@ -2829,6 +2847,10 @@
                 if (updated > 0) msgParts.push(`updated ${updated}`);
                 if (skippedDupes > 0) msgParts.push(`skipped ${skippedDupes} duplicate${skippedDupes === 1 ? '' : 's'}`);
                 showToast(msgParts.length > 0 ? msgParts.join(', ') : 'No new students added');
+
+                if (recordsToSync.length > 0) {
+                  pushSheetBulkUpsert('Students_Master', recordsToSync, { batchSize: 50 });
+                }
               }
             }
           ]
@@ -2841,7 +2863,247 @@
   }
 
   /* =========================================================
-     SETTINGS MODAL (GEMINI API KEY & MODEL)
+     GOOGLE SHEETS LIVE TEAM SYNC (APPS SCRIPT WEB APP)
+  ========================================================= */
+  function getSyncUrl() {
+    const stored = localStorage.getItem(STORAGE_KEYS.syncUrl);
+    if (stored === null) return DEFAULT_SYNC_URL;
+    return stored.trim();
+  }
+
+  function normalizeDateToISO(val) {
+    if (!val && val !== 0) return '';
+    const str = String(val).trim();
+    if (!str) return '';
+    // Match exact YYYY-MM-DD prefix first (handles plain dates cleanly)
+    const direct = str.match(/^(\d{4}-\d{2}-\d{2})$/);
+    if (direct) return direct[1];
+    // Handle Google Sheets ISO timestamp (e.g. 2026-12-27T00:00:00.000Z) in local timezone
+    const dt = new Date(str);
+    if (!Number.isNaN(dt.getTime())) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return str;
+  }
+
+  function normalizeLogRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const logId = String(raw.Log_ID ?? '').trim();
+    const studentId = String(raw.Student_ID ?? '').trim();
+    if (!logId || !studentId) return null;
+    return {
+      Log_ID: logId,
+      Student_ID: studentId,
+      Date: normalizeDateToISO(raw.Date) || todayISO(),
+      Event_or_Activity: String(raw.Event_or_Activity ?? 'Special Event').trim() || 'Special Event',
+      Pillar_Role: String(raw.Pillar_Role ?? 'Performance').trim() || 'Performance',
+      Remarks: String(raw.Remarks ?? '').trim()
+    };
+  }
+
+  function normalizeReminderRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const noteId = String(raw.Note_ID ?? '').trim();
+    const studentId = String(raw.Student_ID ?? '').trim();
+    if (!noteId || !studentId) return null;
+    const statusStr = String(raw.Status ?? 'Pending').trim().toLowerCase();
+    return {
+      Note_ID: noteId,
+      Student_ID: studentId,
+      Date_Logged: normalizeDateToISO(raw.Date_Logged) || todayISO(),
+      Feedback_Expectation: String(raw.Feedback_Expectation ?? '').trim(),
+      Action_Needed: String(raw.Action_Needed ?? '').trim(),
+      Reminder_Date: normalizeDateToISO(raw.Reminder_Date) || todayISO(),
+      Status: statusStr === 'done' ? 'Done' : 'Pending'
+    };
+  }
+
+  function serializeRecordForSheet(sheetName, record) {
+    const copy = { ...record };
+    if (sheetName === 'Students_Master') {
+      copy.Talent_Tags = Array.isArray(record.Talent_Tags)
+        ? record.Talent_Tags.join(', ')
+        : String(record.Talent_Tags || '').trim();
+      copy.Category_Status = computeCategoryStatus(record.Grade);
+    }
+    return copy;
+  }
+
+  function setHeaderSyncUI(isSpinning) {
+    const btn = document.getElementById('headerSyncBtn');
+    const icon = document.getElementById('headerSyncIcon');
+    const label = document.getElementById('headerSyncLabel');
+    if (btn) btn.disabled = Boolean(isSpinning);
+    if (icon) icon.classList.toggle('animate-spin', Boolean(isSpinning));
+    if (label) {
+      label.innerHTML = isSpinning ? 'Syncing…' : 'Sync<span class="hidden sm:inline"> Now</span>';
+    }
+  }
+
+  async function syncFromGoogleSheets() {
+    const syncUrl = getSyncUrl();
+    if (!syncUrl) {
+      showToast('No Sync URL set in Settings', 'info');
+      return false;
+    }
+    if (!navigator.onLine) {
+      showToast('Offline — showing saved local data', 'info');
+      return false;
+    }
+    if (state.isSyncing) return false;
+
+    state.isSyncing = true;
+    setHeaderSyncUI(true);
+
+    try {
+      // GET without custom headers avoids CORS preflight on Google Apps Script Web Apps
+      const response = await fetch(syncUrl, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} ${response.statusText || ''}`.trim());
+      }
+
+      const rawText = await response.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error('Sync URL did not return valid JSON');
+      }
+
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        (!Array.isArray(data.Students_Master) &&
+          !Array.isArray(data.Participation_Log) &&
+          !Array.isArray(data.Parent_Feedback_Reminders))
+      ) {
+        throw new Error('Unexpected response format from Sync URL');
+      }
+
+      const remoteStudents = Array.isArray(data.Students_Master)
+        ? data.Students_Master.map(normalizeStudentRecord).filter((s) => s.Student_ID && s.Student_Name)
+        : state.students;
+      const remoteLogs = Array.isArray(data.Participation_Log)
+        ? data.Participation_Log.map(normalizeLogRecord).filter(Boolean)
+        : state.logs;
+      const remoteRems = Array.isArray(data.Parent_Feedback_Reminders)
+        ? data.Parent_Feedback_Reminders.map(normalizeReminderRecord).filter(Boolean)
+        : state.reminders;
+
+      state.students = remoteStudents;
+      state.logs = remoteLogs;
+      state.reminders = remoteRems;
+      saveAllData();
+
+      const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      localStorage.setItem(STORAGE_KEYS.lastSynced, stamp);
+
+      renderActiveTab();
+      if (state.detailStudentId) {
+        if (getStudentById(state.detailStudentId)) renderStudentDetail();
+        else closeStudentDetail();
+      }
+
+      showToast(`Synced ${remoteStudents.length} student${remoteStudents.length === 1 ? '' : 's'}`);
+      return true;
+    } catch (err) {
+      const msg = err?.message || 'Could not reach Google Sheets';
+      showToast(`Sync failed: ${msg}`, 'error');
+      return false;
+    } finally {
+      state.isSyncing = false;
+      setHeaderSyncUI(false);
+    }
+  }
+
+  async function pushSheetUpsert(sheetName, record) {
+    const syncUrl = getSyncUrl();
+    if (!syncUrl || !navigator.onLine || !record) return;
+
+    const payload = {
+      action: 'upsert',
+      sheet: sheetName,
+      record: serializeRecordForSheet(sheetName, record)
+    };
+
+    try {
+      const response = await fetch(syncUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8'
+        },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      localStorage.setItem(STORAGE_KEYS.lastSynced, stamp);
+    } catch (err) {
+      console.warn('Google Sheets upsert failed:', sheetName, err);
+      showToast(`Saved locally (sync pending: ${err?.message || 'network error'})`, 'info');
+    }
+  }
+
+  async function pushSheetBulkUpsert(sheetName, records, { batchSize = 50 } = {}) {
+    const syncUrl = getSyncUrl();
+    if (!syncUrl || !Array.isArray(records) || records.length === 0) return;
+    if (!navigator.onLine) {
+      showToast('Imported locally (offline — sync later)', 'info');
+      return;
+    }
+
+    const size = Math.max(1, Number(batchSize) || 50);
+    const totalBatches = Math.ceil(records.length / size);
+    let syncedCount = 0;
+
+    setHeaderSyncUI(true);
+    try {
+      for (let i = 0; i < totalBatches; i++) {
+        const chunk = records.slice(i * size, (i + 1) * size).map((rec) => serializeRecordForSheet(sheetName, rec));
+        if (totalBatches > 1) {
+          showToast(`Syncing batch ${i + 1}/${totalBatches}…`, 'info');
+        }
+        const response = await fetch(syncUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8'
+          },
+          body: JSON.stringify({
+            action: 'bulk_upsert',
+            sheet: sheetName,
+            records: chunk
+          })
+        });
+        if (!response.ok) {
+          throw new Error(`Batch ${i + 1} failed (HTTP ${response.status})`);
+        }
+        syncedCount += chunk.length;
+      }
+
+      const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+      localStorage.setItem(STORAGE_KEYS.lastSynced, stamp);
+      if (state.tab === 'data') renderDataTab();
+      showToast(`Synced ${syncedCount} student${syncedCount === 1 ? '' : 's'} to Google Sheets`);
+    } catch (err) {
+      console.warn('Google Sheets bulk_upsert failed:', err);
+      showToast(`Cloud sync error (${syncedCount}/${records.length} sent): ${err?.message || 'network error'}`, 'error');
+    } finally {
+      setHeaderSyncUI(false);
+    }
+  }
+
+  /* =========================================================
+     SETTINGS MODAL (SYNC URL, GEMINI API KEY & MODEL)
   ========================================================= */
   function cleanGeminiApiKey(rawKey) {
     return String(rawKey || '').trim().replace(/[\r\n\s]+/g, '');
@@ -2906,10 +3168,12 @@
   }
 
   function openSettingsModal() {
+    const syncInput = document.getElementById('settingsSyncUrl');
     const keyInput = document.getElementById('settingsApiKey');
     const modelSelect = document.getElementById('settingsModelSelect');
     const currentKey = getGeminiApiKey();
 
+    if (syncInput) syncInput.value = getSyncUrl();
     keyInput.value = currentKey;
     keyInput.type = 'password';
     document.getElementById('eyeIconShow').classList.remove('hidden');
@@ -2927,16 +3191,20 @@
 
   function handleSettingsSubmit(e) {
     e.preventDefault();
+    const syncInput = document.getElementById('settingsSyncUrl');
+    const syncVal = syncInput ? syncInput.value.trim() : DEFAULT_SYNC_URL;
     const keyVal = cleanGeminiApiKey(document.getElementById('settingsApiKey').value);
     const modelVal = document.getElementById('settingsModelSelect').value || DEFAULT_GEMINI_MODEL;
 
+    localStorage.setItem(STORAGE_KEYS.syncUrl, syncVal);
     if (keyVal) localStorage.setItem(STORAGE_KEYS.geminiApiKey, keyVal);
     else localStorage.removeItem(STORAGE_KEYS.geminiApiKey);
     localStorage.setItem(STORAGE_KEYS.geminiModel, modelVal);
 
     closeSettingsModal();
-    showToast(keyVal ? 'Gemini settings saved locally' : 'Model preference saved');
+    showToast('Settings saved locally');
     if (state.tab === 'ai') renderAiEntryTab();
+    if (state.tab === 'data') renderDataTab();
   }
 
   function extractTextFromGenerateContentResponse(data) {
@@ -3463,6 +3731,9 @@
     let addedStudents = 0;
     let firstStudentId = null;
     let firstStudentName = '';
+    const studentsToSync = [];
+    const logsToSync = [];
+    const remsToSync = [];
 
     p.students.forEach((slot) => {
       if (slot.match_status === 'existing' && slot.existing_student_id) {
@@ -3471,7 +3742,11 @@
           resolvedIdMap[slot.temp_id] = existing.Student_ID;
           // Merge any newly extracted talent tags gently without removing existing ones
           if (Array.isArray(slot.Talent_Tags) && slot.Talent_Tags.length > 0) {
+            const beforeLen = (existing.Talent_Tags || []).length;
             existing.Talent_Tags = [...new Set([...(existing.Talent_Tags || []), ...slot.Talent_Tags])];
+            if (existing.Talent_Tags.length !== beforeLen) {
+              studentsToSync.push(existing);
+            }
           }
           if (!firstStudentId) {
             firstStudentId = existing.Student_ID;
@@ -3501,6 +3776,7 @@
       };
       state.students.push(newRecord);
       tempStudentPool.push(newRecord);
+      studentsToSync.push(newRecord);
       resolvedIdMap[slot.temp_id] = newId;
       addedStudents++;
       if (!firstStudentId) {
@@ -3513,14 +3789,16 @@
     p.participation_logs.forEach((log) => {
       const sid = resolvedIdMap[log.student_ref] || firstStudentId;
       if (!sid) return;
-      state.logs.push({
+      const newLog = {
         Log_ID: generateSeqId('LOG', state.logs, 'Log_ID'),
         Student_ID: sid,
         Date: log.Date || todayISO(),
         Event_or_Activity: EVENTS.includes(log.Event_or_Activity) ? log.Event_or_Activity : 'Special Event',
         Pillar_Role: PILLAR_ROLES.includes(log.Pillar_Role) ? log.Pillar_Role : 'Performance',
         Remarks: log.Remarks.trim()
-      });
+      };
+      state.logs.push(newLog);
+      logsToSync.push(newLog);
       addedLogs++;
     });
 
@@ -3528,7 +3806,7 @@
     p.reminders.forEach((rem) => {
       const sid = resolvedIdMap[rem.student_ref] || firstStudentId;
       if (!sid) return;
-      state.reminders.push({
+      const newRem = {
         Note_ID: generateSeqId('NOTE', state.reminders, 'Note_ID'),
         Student_ID: sid,
         Date_Logged: rem.Date_Logged || todayISO(),
@@ -3536,11 +3814,17 @@
         Action_Needed: rem.Action_Needed.trim(),
         Reminder_Date: rem.Reminder_Date || todayISO(),
         Status: 'Pending'
-      });
+      };
+      state.reminders.push(newRem);
+      remsToSync.push(newRem);
       addedRems++;
     });
 
     saveAllData();
+    studentsToSync.forEach((st) => pushSheetUpsert('Students_Master', st));
+    logsToSync.forEach((lg) => pushSheetUpsert('Participation_Log', lg));
+    remsToSync.forEach((rm) => pushSheetUpsert('Parent_Feedback_Reminders', rm));
+
     const parts = [];
     if (addedStudents) parts.push(`${addedStudents} new student${addedStudents === 1 ? '' : 's'}`);
     if (addedLogs) parts.push(`${addedLogs} log${addedLogs === 1 ? '' : 's'}`);
@@ -4150,6 +4434,18 @@
       if (state.tab === 'ai') renderAiEntryTab();
     });
 
+    document.getElementById('headerSyncBtn').addEventListener('click', () => {
+      syncFromGoogleSheets();
+    });
+    const resetSyncBtn = document.getElementById('resetSyncUrlBtn');
+    if (resetSyncBtn) {
+      resetSyncBtn.addEventListener('click', () => {
+        const inp = document.getElementById('settingsSyncUrl');
+        if (inp) inp.value = DEFAULT_SYNC_URL;
+        showToast('Default Sync URL restored (tap Save)', 'info');
+      });
+    }
+
     // Student Detail modal dismiss
     document.getElementById('studentDetailBackdrop').addEventListener('click', closeStudentDetail);
 
@@ -4202,6 +4498,10 @@
     updateConnectionStatus();
     switchTab('dashboard');
     registerServiceWorker();
+    // Automatically fetch latest shared team data when online
+    if (getSyncUrl() && navigator.onLine) {
+      syncFromGoogleSheets();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

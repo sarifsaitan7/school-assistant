@@ -39,17 +39,31 @@
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <span id="offlineStatusBadge" class="inline-flex items-center gap-1.5 px-2 py-1.5 sm:py-1 rounded-full bg-white/15 text-[11px] font-medium text-blue-50 ring-1 ring-white/20" title="Data is stored locally in your browser">
-            <span id="offlineStatusDot" class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full bg-emerald-400"></span>
-            <span id="offlineStatusText" class="hidden sm:inline">Offline Ready</span>
+          <span id="offlineStatusBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-white/15 text-[11px] font-medium text-blue-50 ring-1 ring-white/20" title="Data is stored locally in your browser">
+            <span id="offlineStatusDot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="offlineStatusText">Offline Ready</span>
             <span id="offlineStatusShort" class="hidden">Offline</span>
           </span>
+          <button
+            id="headerSyncBtn"
+            type="button"
+            class="tap-scale inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white ring-1 ring-white/25 text-xs font-semibold shrink-0"
+            aria-label="Sync Now with Google Sheets"
+            title="Sync Now with Google Sheets"
+          >
+            <svg id="headerSyncIcon" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span id="headerSyncLabel" class="whitespace-nowrap">Sync<span class="hidden sm:inline"> Now</span></span>
+          </button>
           <button
             id="headerSettingsBtn"
             type="button"
             class="tap-scale w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white ring-1 ring-white/20 flex items-center justify-center shrink-0"
             aria-label="Open Settings"
-            title="Gemini API Settings"
+            title="Sync &amp; Gemini Settings"
           >
             <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
@@ -301,23 +315,44 @@
       <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
         <div>
           <h2 id="settingsModalTitle" class="text-base font-bold text-slate-900">Settings</h2>
-          <p class="text-xs text-slate-500">Gemini API stored locally in browser</p>
+          <p class="text-xs text-slate-500">Team sync URL &amp; optional Gemini AI</p>
         </div>
         <button id="closeSettingsBtn" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600" aria-label="Close settings">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <form id="settingsForm" class="flex-1 overflow-y-auto subtle-scroll px-5 py-4 space-y-4">
-        <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-          <div>
-            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">API Key Status</span>
-            <span id="settingsKeyStatusText" class="text-xs font-bold text-slate-700">Not Configured</span>
+        <!-- Google Sheets Sync URL -->
+        <div class="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="settingsSyncUrl" class="block text-xs font-bold text-emerald-950">Sync URL (Google Sheets)</label>
+            <button id="resetSyncUrlBtn" type="button" class="text-[11px] font-semibold text-emerald-800 hover:underline">Reset default</button>
           </div>
-          <span id="settingsKeyStatusDot" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Optional</span>
+          <input
+            id="settingsSyncUrl"
+            type="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            class="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600"
+          />
+          <p class="text-[11px] text-emerald-800/85 leading-snug">
+            Shared Apps Script Web App URL for live multi-user sync. Leave blank only if you want offline-only mode.
+          </p>
+        </div>
+
+        <div class="border-t border-slate-100 pt-3">
+          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div>
+              <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Gemini AI Key (Optional)</span>
+              <span id="settingsKeyStatusText" class="text-xs font-bold text-slate-700">Not Configured</span>
+            </div>
+            <span id="settingsKeyStatusDot" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Optional</span>
+          </div>
         </div>
 
         <div>
-          <label for="settingsApiKey" class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key</label>
+          <label for="settingsApiKey" class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key <span class="font-normal text-slate-400">(optional)</span></label>
           <div class="relative flex items-center">
             <input
               id="settingsApiKey"
