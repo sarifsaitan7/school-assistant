@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F4C81" />
+  <meta name="description" content="Personal offline-first school assistant PWA for student records, participation logs, and parent feedback reminders." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SchoolApp" />
+
+  <title>School Assistant — Student &amp; Parent Tracker</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/favicon.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="bg-[#F4F7FB] text-slate-900 antialiased min-h-screen">
+
+  <!-- App Shell Container -->
+  <div class="mx-auto max-w-2xl min-h-screen flex flex-col relative">
+
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 header-surface text-white shadow-soft">
+      <div class="px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+              <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h1 id="headerTitle" class="text-[17px] font-bold leading-tight tracking-tight truncate">Dashboard</h1>
+            <p id="headerSubtitle" class="text-[11px] text-blue-100/90 leading-tight truncate">Personal School Assistant</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="offlineStatusBadge" class="inline-flex items-center gap-1.5 px-2 py-1.5 sm:py-1 rounded-full bg-white/15 text-[11px] font-medium text-blue-50 ring-1 ring-white/20" title="Data is stored locally in your browser">
+            <span id="offlineStatusDot" class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="offlineStatusText" class="hidden sm:inline">Offline Ready</span>
+            <span id="offlineStatusShort" class="hidden">Offline</span>
+          </span>
+          <button
+            id="headerSettingsBtn"
+            type="button"
+            class="tap-scale w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white ring-1 ring-white/20 flex items-center justify-center shrink-0"
+            aria-label="Open Settings"
+            title="Gemini API Settings"
+          >
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button
+            id="headerAddStudentBtn"
+            type="button"
+            class="tap-scale inline-flex items-center gap-1 bg-white text-brand-700 hover:bg-blue-50 font-semibold text-xs px-2.5 sm:px-3 py-2 rounded-xl shadow-sm min-h-[36px]"
+            aria-label="Add new student"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span class="hidden sm:inline">Add Student</span>
+            <span class="sm:hidden">Add</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main id="mainContent" class="flex-1 px-4 pt-4 mb-safe-nav">
+      <!-- Dynamic tab panels render cleanly here -->
+      <section id="view-dashboard" class="view-panel" aria-label="Dashboard Overview"></section>
+      <section id="view-students" class="view-panel hidden" aria-label="Students Directory"></section>
+      <section id="view-ai" class="view-panel hidden" aria-label="AI Entry Assistant"></section>
+      <section id="view-reminders" class="view-panel hidden" aria-label="Parent Feedback Reminders"></section>
+      <section id="view-data" class="view-panel hidden" aria-label="Data Backup and Sync"></section>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav
+      class="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-nav pb-safe"
+      aria-label="Primary Navigation"
+    >
+      <div class="mx-auto max-w-2xl grid grid-cols-5 gap-0.5 px-1.5 pt-1.5">
+        <button type="button" data-tab="dashboard" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[54px] text-slate-500 transition-colors" aria-label="Dashboard">
+          <span class="nav-pill relative flex items-center justify-center w-10 h-7 rounded-full transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+            </svg>
+          </span>
+          <span class="text-[10px] font-semibold mt-0.5 leading-none whitespace-nowrap">Dashboard</span>
+        </button>
+
+        <button type="button" data-tab="students" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[54px] text-slate-500 transition-colors" aria-label="Students">
+          <span class="nav-pill relative flex items-center justify-center w-10 h-7 rounded-full transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+          </span>
+          <span class="text-[10px] font-semibold mt-0.5 leading-none whitespace-nowrap">Students</span>
+        </button>
+
+        <button type="button" data-tab="ai" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[54px] text-slate-500 transition-colors" aria-label="AI Entry">
+          <span class="nav-pill relative flex items-center justify-center w-10 h-7 rounded-full transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+            </svg>
+          </span>
+          <span class="text-[10px] font-semibold mt-0.5 leading-none whitespace-nowrap">AI Entry</span>
+        </button>
+
+        <button type="button" data-tab="reminders" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[54px] text-slate-500 transition-colors" aria-label="Reminders">
+          <span class="nav-pill relative flex items-center justify-center w-10 h-7 rounded-full transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span id="navReminderBadge" class="hidden absolute -top-0.5 right-0 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center leading-none ring-2 ring-white tabular-nums">0</span>
+          </span>
+          <span class="text-[10px] font-semibold mt-0.5 leading-none whitespace-nowrap">Reminders</span>
+        </button>
+
+        <button type="button" data-tab="data" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl min-h-[54px] text-slate-500 transition-colors" aria-label="Data">
+          <span class="nav-pill relative flex items-center justify-center w-10 h-7 rounded-full transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+            </svg>
+          </span>
+          <span class="text-[10px] font-semibold mt-0.5 leading-none whitespace-nowrap">Data</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Student Detail Drawer / Modal -->
+  <div id="studentDetailModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="detailStudentName">
+    <div id="studentDetailBackdrop" class="modal-backdrop absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]"></div>
+    <div class="sheet-panel relative w-full sm:max-w-lg max-h-[92vh] sm:max-h-[88vh] bg-[#F4F7FB] rounded-t-3xl sm:rounded-2xl shadow-sheet flex flex-col overflow-hidden">
+      <!-- Drag Handle (Mobile) -->
+      <div class="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+        <div class="w-10 h-1 rounded-full bg-slate-300"></div>
+      </div>
+      <div id="studentDetailContent" class="flex-1 overflow-y-auto subtle-scroll"></div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Student Modal -->
+  <div id="studentFormModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="studentFormTitle">
+    <div id="studentFormBackdrop" class="modal-backdrop absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]"></div>
+    <div class="sheet-panel relative w-full sm:max-w-lg max-h-[92vh] sm:max-h-[90vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-sheet flex flex-col overflow-hidden">
+      <div class="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+        <div class="w-10 h-1 rounded-full bg-slate-300"></div>
+      </div>
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+        <div>
+          <h2 id="studentFormTitle" class="text-base font-bold text-slate-900">Add New Student</h2>
+          <p class="text-xs text-slate-500">Auto-generates ID &amp; performer category</p>
+        </div>
+        <button id="closeStudentFormBtn" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600" aria-label="Close student form">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="studentForm" class="flex-1 overflow-y-auto subtle-scroll px-5 py-4 space-y-4">
+        <input type="hidden" id="sfMode" value="add" />
+        <input type="hidden" id="sfOriginalId" value="" />
+
+        <!-- Auto ID & Status Live Preview -->
+        <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Student ID</span>
+            <span id="sfIdPreview" class="text-sm font-bold text-brand-700 tabular-nums">LHPSB-4A-01</span>
+          </div>
+          <div class="text-right">
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Category Status</span>
+            <span id="sfCategoryPreview" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Performers</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="sfSchool" class="block text-xs font-semibold text-slate-700 mb-1">School <span class="text-rose-500">*</span></label>
+            <select id="sfSchool" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600">
+              <option value="LHPS Bhiwani">LHPS Bhiwani</option>
+              <option value="LHPS Devsar">LHPS Devsar</option>
+              <option value="LHCS Bhiwani">LHCS Bhiwani</option>
+              <option value="LHIS">LHIS</option>
+            </select>
+          </div>
+          <div>
+            <label for="sfClassSec" class="block text-xs font-semibold text-slate-700 mb-1">Class / Section <span class="text-rose-500">*</span></label>
+            <input id="sfClassSec" list="classSecSuggestions" type="text" required placeholder="e.g., 4A, 7E, 1st Rose" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600" />
+            <datalist id="classSecSuggestions">
+              <option value="Nur"></option>
+              <option value="LKG"></option>
+              <option value="UKG"></option>
+              <option value="1st Rose"></option>
+              <option value="2A"></option>
+              <option value="3G"></option>
+              <option value="4A"></option>
+              <option value="5B"></option>
+              <option value="6A"></option>
+              <option value="7E"></option>
+              <option value="8A"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="sfRollNo" class="block text-xs font-semibold text-slate-700 mb-1">Roll No <span class="text-rose-500">*</span></label>
+            <input id="sfRollNo" type="text" required inputmode="numeric" placeholder="e.g., 12" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 tabular-nums" />
+          </div>
+          <div>
+            <label for="sfAdmissionType" class="block text-xs font-semibold text-slate-700 mb-1">Admission</label>
+            <select id="sfAdmissionType" class="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600">
+              <option value="Old">Old</option>
+              <option value="New">New</option>
+              <option value="Nur">Nur</option>
+              <option value="UKG">UKG</option>
+            </select>
+          </div>
+          <div>
+            <label for="sfGrade" class="block text-xs font-semibold text-slate-700 mb-1">Grade</label>
+            <select id="sfGrade" class="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600">
+              <option value="A+">A+</option>
+              <option value="A">A</option>
+              <option value="B+">B+</option>
+              <option value="B">B</option>
+              <option value="C">C</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="sfStudentName" class="block text-xs font-semibold text-slate-700 mb-1">Student Name <span class="text-rose-500">*</span></label>
+            <input id="sfStudentName" type="text" required placeholder="Full name" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600" />
+          </div>
+          <div>
+            <label for="sfFatherName" class="block text-xs font-semibold text-slate-700 mb-1">Father Name <span class="text-rose-500">*</span></label>
+            <input id="sfFatherName" type="text" required placeholder="Father's name" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600" />
+          </div>
+        </div>
+
+        <div>
+          <label for="sfParentPhone" class="block text-xs font-semibold text-slate-700 mb-1">Parent Phone <span class="text-rose-500">*</span></label>
+          <input id="sfParentPhone" type="tel" required placeholder="10-digit mobile number" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 tabular-nums" />
+          <p class="text-[11px] text-slate-400 mt-1">Used for one-tap Call &amp; WhatsApp buttons</p>
+        </div>
+
+        <div>
+          <span class="block text-xs font-semibold text-slate-700 mb-2">Talent Tags <span class="text-slate-400 font-normal">(multi-select)</span></span>
+          <div id="sfTalentChips" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="pt-2 pb-2 flex items-center gap-2.5 border-t border-slate-100">
+          <button id="cancelStudentFormBtn" type="button" class="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50">
+            Cancel
+          </button>
+          <button id="submitStudentFormBtn" type="submit" class="tap-scale flex-1 py-2.5 px-4 rounded-xl bg-brand-600 text-white font-semibold text-sm hover:bg-brand-700 shadow-sm">
+            Save Student
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Gemini API Key & Model Selector) -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div id="settingsBackdrop" class="modal-backdrop absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]"></div>
+    <div class="sheet-panel relative w-full sm:max-w-md max-h-[90vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-sheet flex flex-col overflow-hidden">
+      <div class="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+        <div class="w-10 h-1 rounded-full bg-slate-300"></div>
+      </div>
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+        <div>
+          <h2 id="settingsModalTitle" class="text-base font-bold text-slate-900">Settings</h2>
+          <p class="text-xs text-slate-500">Gemini API stored locally in browser</p>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600" aria-label="Close settings">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="settingsForm" class="flex-1 overflow-y-auto subtle-scroll px-5 py-4 space-y-4">
+        <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+          <div>
+            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">API Key Status</span>
+            <span id="settingsKeyStatusText" class="text-xs font-bold text-slate-700">Not Configured</span>
+          </div>
+          <span id="settingsKeyStatusDot" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Optional</span>
+        </div>
+
+        <div>
+          <label for="settingsApiKey" class="block text-xs font-semibold text-slate-700 mb-1">Gemini API Key</label>
+          <div class="relative flex items-center">
+            <input
+              id="settingsApiKey"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste your Gemini API key here"
+              class="w-full pl-3 pr-11 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600"
+            />
+            <button
+              id="toggleApiKeyVisibilityBtn"
+              type="button"
+              class="absolute right-2 w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center"
+              aria-label="Show or hide API key"
+              title="Show / hide API key"
+            >
+              <svg id="eyeIconShow" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg id="eyeIconHide" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+            Stored <strong>only</strong> in this browser's LocalStorage and sent directly to Google Gemini when you tap Process. Leave empty to use <em>Paste JSON Manually</em>.
+          </p>
+        </div>
+
+        <div>
+          <label for="settingsModelSelect" class="block text-xs font-semibold text-slate-700 mb-1">Gemini Model</label>
+          <select id="settingsModelSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600">
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Fastest · Default)</option>
+            <option value="gemini-helium">Gemini Helium (Smart &amp; Fast)</option>
+            <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (Ultra-Light)</option>
+            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Fast General)</option>
+          </select>
+          <p class="text-[11px] text-slate-400 mt-1">Fast Flash-Lite models parse Hinglish &amp; English notes in ~1–2 seconds.</p>
+        </div>
+
+        <div class="pt-2 pb-2 flex items-center gap-2 border-t border-slate-100">
+          <button id="clearApiKeyBtn" type="button" class="px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 font-semibold text-xs hover:bg-rose-100">
+            Remove Key
+          </button>
+          <div class="flex-1 flex items-center justify-end gap-2">
+            <button id="cancelSettingsBtn" type="button" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50">
+              Cancel
+            </button>
+            <button type="submit" class="tap-scale px-4 py-2.5 rounded-xl bg-brand-600 text-white font-semibold text-sm hover:bg-brand-700 shadow-sm">
+              Save
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirmation & Import Preview Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div id="confirmBackdrop" class="modal-backdrop absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]"></div>
+    <div class="sheet-panel relative w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-sheet p-5 pb-safe">
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Confirm Action</h3>
+      <div id="confirmBody" class="mt-2 text-sm text-slate-600 leading-relaxed"></div>
+      <div id="confirmActions" class="mt-5 flex flex-wrap gap-2 justify-end"></div>
+    </div>
+  </div>
+
+  <!-- Hidden File Inputs for Imports -->
+  <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+  <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[70] pointer-events-none w-max max-w-[92vw]"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
