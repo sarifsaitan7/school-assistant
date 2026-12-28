@@ -2024,6 +2024,14 @@
           <p>Last team sync: <span class="font-medium text-emerald-700">${lastSynced ? escapeHtml(lastSynced) : 'Not synced yet'}</span></p>
           <p>Last JSON backup: <span class="font-medium text-slate-600">${lastBackup ? escapeHtml(lastBackup) : 'Not exported yet'}</span></p>
         </div>
+        <div class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="pushAllLocalBtn" type="button" class="tap-scale inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm">
+            ${ICONS.upload} Push All Local Data to Sheet
+          </button>
+          <button id="dataSyncNowBtn" type="button" class="tap-scale inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">
+            ${ICONS.download} Pull &amp; Merge from Sheet
+          </button>
+        </div>
       </div>
 
       <!-- Full JSON Backup -->
@@ -2097,6 +2105,12 @@
       </div>
     `;
 
+    container.querySelector('#pushAllLocalBtn').addEventListener('click', () => {
+      pushAllLocalDataToSheet();
+    });
+    container.querySelector('#dataSyncNowBtn').addEventListener('click', () => {
+      syncFromGoogleSheets();
+    });
     container.querySelector('#exportJsonBtn').addEventListener('click', exportFullBackupJson);
     container.querySelector('#importJsonBtn').addEventListener('click', () => {
       document.getElementById('importJsonInput').value = '';
@@ -2943,6 +2957,136 @@
     }
   }
 
+  function mergeTableRecords(localArr, remoteArr, key) {
+    const merged = Array.isArray(localArr) ? localArr.map((item) => ({ ...item })) : [];
+    const indexById = new Map();
+    merged.forEach((item, idx) => {
+      if (item && item[key] !== undefined && item[key] !== '') {
+        indexById.set(String(item[key]), idx);
+      }
+    });
+
+    const remoteIds = new Set();
+    let updatedFromRemote = 0;
+    let addedFromRemote = 0;
+
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach((rec) => {
+      const id = String(rec?.[key] ?? '').trim();
+      if (!id) return;
+      remoteIds.add(id);
+      if (indexById.has(id)) {
+        merged[indexById.get(id)] = rec;
+        updatedFromRemote++;
+      } else {
+        indexById.set(id, merged.length);
+        merged.push(rec);
+        addedFromRemote++;
+      }
+    });
+
+    const localOnlyCount = merged.filter((item) => {
+      const id = String(item?.[key] ?? '').trim();
+      return id && !remoteIds.has(id);
+    }).length;
+
+    return { merged, updatedFromRemote, addedFromRemote, localOnlyCount };
+  }
+
+  async function assertAppsScriptResponseOk(response, label) {
+    if (!response.ok) {
+      throw new Error(`${label} failed (HTTP ${response.status} ${response.statusText || ''})`.trim());
+    }
+    const raw = await response.text().catch(() => '');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.ok === false || parsed.status === 'error' || (typeof parsed.error === 'string' && parsed.error.trim())) {
+          const msg = parsed.error || parsed.message || 'Script returned an error';
+          throw new Error(`${label}: ${msg}`);
+        }
+      }
+      return parsed;
+    } catch (err) {
+      // Re-throw explicit Apps Script error payloads
+      if (err && err.message && err.message.startsWith(`${label}:`)) throw err;
+      // Non-JSON 200 HTML error page from Apps Script
+      if (/<!doctype html|<html/i.test(raw)) {
+        throw new Error(`${label}: Apps Script returned an HTML error page (check Web App permissions)`);
+      }
+      return null;
+    }
+  }
+
+  /* =========================================================
+     SYNC PROGRESS MODAL HELPERS
+  ========================================================= */
+  function openSyncProgressModal({ title, subtitle, totalBatches, totalRecords }) {
+    const modal = document.getElementById('syncProgressModal');
+    if (!modal) return;
+    document.getElementById('syncProgressTitle').textContent = title || 'Uploading to Google Sheets…';
+    document.getElementById('syncProgressSubtitle').textContent = subtitle || `Uploading batch 1 of ${totalBatches} to Google Sheets...`;
+    document.getElementById('syncProgressStepText').textContent = `Batch 0 of ${totalBatches}`;
+    document.getElementById('syncProgressPctText').textContent = '0%';
+    document.getElementById('syncProgressBar').style.width = '0%';
+    document.getElementById('syncProgressBar').className = 'h-full bg-emerald-600 rounded-full transition-all duration-300';
+    document.getElementById('syncProgressMeta').textContent = `0 / ${totalRecords} records uploaded`;
+
+    const iconWrap = document.getElementById('syncProgressIconWrap');
+    iconWrap.className = 'w-10 h-10 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center shrink-0';
+    iconWrap.innerHTML = `<svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>`;
+
+    const errBox = document.getElementById('syncProgressError');
+    errBox.classList.add('hidden');
+    errBox.textContent = '';
+
+    document.getElementById('syncProgressActions').classList.add('hidden');
+    modal.classList.remove('hidden');
+  }
+
+  function updateSyncProgressModal({ currentBatch, totalBatches, sentRecords, totalRecords, subtitle }) {
+    const modal = document.getElementById('syncProgressModal');
+    if (!modal) return;
+    const pct = totalRecords > 0 ? Math.min(100, Math.round((sentRecords / totalRecords) * 100)) : 0;
+    document.getElementById('syncProgressSubtitle').textContent =
+      subtitle || `Uploading batch ${currentBatch} of ${totalBatches} to Google Sheets...`;
+    document.getElementById('syncProgressStepText').textContent = `Batch ${currentBatch} of ${totalBatches}`;
+    document.getElementById('syncProgressPctText').textContent = `${pct}%`;
+    document.getElementById('syncProgressBar').style.width = `${pct}%`;
+    document.getElementById('syncProgressMeta').textContent = `${sentRecords} / ${totalRecords} records uploaded`;
+  }
+
+  function finishSyncProgressModal({ ok, title, subtitle, sentRecords, totalRecords, errorMessage }) {
+    const modal = document.getElementById('syncProgressModal');
+    if (!modal) return;
+    const pct = totalRecords > 0 ? Math.min(100, Math.round((sentRecords / totalRecords) * 100)) : ok ? 100 : 0;
+    document.getElementById('syncProgressTitle').textContent = title;
+    document.getElementById('syncProgressSubtitle').textContent = subtitle;
+    document.getElementById('syncProgressPctText').textContent = `${pct}%`;
+    document.getElementById('syncProgressBar').style.width = `${pct}%`;
+    document.getElementById('syncProgressMeta').textContent = `${sentRecords} / ${totalRecords} records uploaded`;
+
+    const iconWrap = document.getElementById('syncProgressIconWrap');
+    if (ok) {
+      iconWrap.className = 'w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0';
+      iconWrap.innerHTML = ICONS.check;
+      document.getElementById('syncProgressBar').className = 'h-full bg-emerald-600 rounded-full transition-all duration-300';
+    } else {
+      iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0';
+      iconWrap.innerHTML = ICONS.warning;
+      document.getElementById('syncProgressBar').className = 'h-full bg-rose-500 rounded-full transition-all duration-300';
+      const errBox = document.getElementById('syncProgressError');
+      errBox.textContent = errorMessage || 'Upload did not complete. Your local data is still safe — retry with "Push All Local Data to Sheet".';
+      errBox.classList.remove('hidden');
+    }
+
+    document.getElementById('syncProgressActions').classList.remove('hidden');
+  }
+
+  function closeSyncProgressModal() {
+    document.getElementById('syncProgressModal')?.classList.add('hidden');
+  }
+
   async function syncFromGoogleSheets() {
     const syncUrl = getSyncUrl();
     if (!syncUrl) {
@@ -2989,17 +3133,62 @@
 
       const remoteStudents = Array.isArray(data.Students_Master)
         ? data.Students_Master.map(normalizeStudentRecord).filter((s) => s.Student_ID && s.Student_Name)
-        : state.students;
+        : [];
       const remoteLogs = Array.isArray(data.Participation_Log)
         ? data.Participation_Log.map(normalizeLogRecord).filter(Boolean)
-        : state.logs;
+        : [];
       const remoteRems = Array.isArray(data.Parent_Feedback_Reminders)
         ? data.Parent_Feedback_Reminders.map(normalizeReminderRecord).filter(Boolean)
-        : state.reminders;
+        : [];
 
-      state.students = remoteStudents;
-      state.logs = remoteLogs;
-      state.reminders = remoteRems;
+      const remoteTotal = remoteStudents.length + remoteLogs.length + remoteRems.length;
+      const localTotal = state.students.length + state.logs.length + state.reminders.length;
+
+      // PROTECT LOCAL DATA: Never wipe LocalStorage if Google Sheet returns 0 rows while local data exists!
+      if (remoteTotal === 0 && localTotal > 0) {
+        openConfirmModal({
+          title: 'Google Sheet is Empty',
+          bodyHtml: `
+            <p class="leading-relaxed">Google Sheet returned <strong>0 rows</strong>, while this device already has:</p>
+            <ul class="mt-2 text-xs space-y-1 bg-slate-50 rounded-xl p-3 border border-slate-200">
+              <li><strong>${state.students.length}</strong> student${state.students.length === 1 ? '' : 's'}</li>
+              <li><strong>${state.logs.length}</strong> participation log${state.logs.length === 1 ? '' : 's'}</li>
+              <li><strong>${state.reminders.length}</strong> reminder${state.reminders.length === 1 ? '' : 's'}</li>
+            </ul>
+            <p class="mt-2.5 text-xs text-slate-600 font-medium">Your local data was kept safe. Push local data to Sheet instead?</p>
+          `,
+          buttons: [
+            {
+              label: 'Keep Local Only',
+              className: 'px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50'
+            },
+            {
+              label: 'Push Local Data to Sheet',
+              className: 'px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
+              onClick: () => {
+                pushAllLocalDataToSheet();
+              }
+            }
+          ]
+        });
+        showToast('Sheet empty — local data preserved', 'info');
+        return true;
+      }
+
+      // SAFE MERGE: Sheet records update matching IDs; local-only unsynced records are preserved!
+      const studentMerge = Array.isArray(data.Students_Master)
+        ? mergeTableRecords(state.students, remoteStudents, 'Student_ID')
+        : { merged: state.students, localOnlyCount: 0 };
+      const logMerge = Array.isArray(data.Participation_Log)
+        ? mergeTableRecords(state.logs, remoteLogs, 'Log_ID')
+        : { merged: state.logs, localOnlyCount: 0 };
+      const remMerge = Array.isArray(data.Parent_Feedback_Reminders)
+        ? mergeTableRecords(state.reminders, remoteRems, 'Note_ID')
+        : { merged: state.reminders, localOnlyCount: 0 };
+
+      state.students = studentMerge.merged;
+      state.logs = logMerge.merged;
+      state.reminders = remMerge.merged;
       saveAllData();
 
       const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -3011,7 +3200,12 @@
         else closeStudentDetail();
       }
 
-      showToast(`Synced ${remoteStudents.length} student${remoteStudents.length === 1 ? '' : 's'}`);
+      const localOnlyStudents = studentMerge.localOnlyCount;
+      const syncMsg =
+        localOnlyStudents > 0
+          ? `Synced ${remoteStudents.length} students (kept ${localOnlyStudents} local-only)`
+          : `Synced ${remoteStudents.length} student${remoteStudents.length === 1 ? '' : 's'}`;
+      showToast(syncMsg);
       return true;
     } catch (err) {
       const msg = err?.message || 'Could not reach Google Sheets';
@@ -3042,9 +3236,7 @@
         },
         body: JSON.stringify(payload)
       });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+      await assertAppsScriptResponseOk(response, `Upsert ${sheetName}`);
       const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
       localStorage.setItem(STORAGE_KEYS.lastSynced, stamp);
     } catch (err) {
@@ -3053,25 +3245,66 @@
     }
   }
 
-  async function pushSheetBulkUpsert(sheetName, records, { batchSize = 50 } = {}) {
+  async function sendBulkUpsertBatches(tables, { batchSize = 50, modalTitle = 'Uploading to Google Sheets…' } = {}) {
     const syncUrl = getSyncUrl();
-    if (!syncUrl || !Array.isArray(records) || records.length === 0) return;
-    if (!navigator.onLine) {
-      showToast('Imported locally (offline — sync later)', 'info');
-      return;
+    if (!syncUrl) {
+      showToast('No Sync URL set in Settings — saved locally only', 'info');
+      return { ok: false, sentRecords: 0, totalRecords: 0 };
     }
 
+    const validTables = (Array.isArray(tables) ? tables : []).filter(
+      (t) => t && Array.isArray(t.records) && t.records.length > 0
+    );
     const size = Math.max(1, Number(batchSize) || 50);
-    const totalBatches = Math.ceil(records.length / size);
-    let syncedCount = 0;
 
+    // Build flat sequential batch plan so progress bar covers every batch cleanly
+    const batches = [];
+    let totalRecords = 0;
+    validTables.forEach(({ sheet, records }) => {
+      totalRecords += records.length;
+      for (let i = 0; i < records.length; i += size) {
+        batches.push({
+          sheet,
+          records: records.slice(i, i + size).map((rec) => serializeRecordForSheet(sheet, rec))
+        });
+      }
+    });
+
+    if (batches.length === 0) {
+      showToast('No local records to upload', 'info');
+      return { ok: true, sentRecords: 0, totalRecords: 0 };
+    }
+
+    if (!navigator.onLine) {
+      showToast('Offline — saved locally. Tap "Push All Local Data to Sheet" when online.', 'info');
+      return { ok: false, sentRecords: 0, totalRecords };
+    }
+
+    const totalBatches = batches.length;
+    let sentRecords = 0;
+
+    state.isSyncing = true;
     setHeaderSyncUI(true);
+    openSyncProgressModal({
+      title: modalTitle,
+      subtitle: `Uploading batch 1 of ${totalBatches} to Google Sheets...`,
+      totalBatches,
+      totalRecords
+    });
+
     try {
       for (let i = 0; i < totalBatches; i++) {
-        const chunk = records.slice(i * size, (i + 1) * size).map((rec) => serializeRecordForSheet(sheetName, rec));
-        if (totalBatches > 1) {
-          showToast(`Syncing batch ${i + 1}/${totalBatches}…`, 'info');
-        }
+        const batchNum = i + 1;
+        const { sheet, records: chunk } = batches[i];
+
+        updateSyncProgressModal({
+          currentBatch: batchNum,
+          totalBatches,
+          sentRecords,
+          totalRecords,
+          subtitle: `Uploading batch ${batchNum} of ${totalBatches} to Google Sheets... (${sheet})`
+        });
+
         const response = await fetch(syncUrl, {
           method: 'POST',
           redirect: 'follow',
@@ -3080,26 +3313,75 @@
           },
           body: JSON.stringify({
             action: 'bulk_upsert',
-            sheet: sheetName,
+            sheet,
             records: chunk
           })
         });
-        if (!response.ok) {
-          throw new Error(`Batch ${i + 1} failed (HTTP ${response.status})`);
-        }
-        syncedCount += chunk.length;
+
+        await assertAppsScriptResponseOk(response, `Batch ${batchNum} of ${totalBatches} (${sheet})`);
+        sentRecords += chunk.length;
+
+        updateSyncProgressModal({
+          currentBatch: batchNum,
+          totalBatches,
+          sentRecords,
+          totalRecords,
+          subtitle:
+            batchNum < totalBatches
+              ? `Uploaded batch ${batchNum} of ${totalBatches}...`
+              : `Finishing batch ${batchNum} of ${totalBatches}...`
+        });
       }
 
       const stamp = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
       localStorage.setItem(STORAGE_KEYS.lastSynced, stamp);
       if (state.tab === 'data') renderDataTab();
-      showToast(`Synced ${syncedCount} student${syncedCount === 1 ? '' : 's'} to Google Sheets`);
+
+      finishSyncProgressModal({
+        ok: true,
+        title: 'Upload Complete',
+        subtitle: `Successfully synced ${sentRecords} record${sentRecords === 1 ? '' : 's'} to Google Sheets.`,
+        sentRecords,
+        totalRecords
+      });
+      showToast(`Synced ${sentRecords} record${sentRecords === 1 ? '' : 's'} to Google Sheets`);
+      return { ok: true, sentRecords, totalRecords };
     } catch (err) {
+      const msg = err?.message || 'Network error';
       console.warn('Google Sheets bulk_upsert failed:', err);
-      showToast(`Cloud sync error (${syncedCount}/${records.length} sent): ${err?.message || 'network error'}`, 'error');
+      finishSyncProgressModal({
+        ok: false,
+        title: 'Upload Interrupted',
+        subtitle: `${sentRecords} of ${totalRecords} records uploaded before error.`,
+        sentRecords,
+        totalRecords,
+        errorMessage: `${msg}. Your local data is completely safe — tap "Push All Local Data to Sheet" to retry.`
+      });
+      showToast(`Cloud sync error (${sentRecords}/${totalRecords} sent)`, 'error');
+      return { ok: false, sentRecords, totalRecords, error: msg };
     } finally {
+      state.isSyncing = false;
       setHeaderSyncUI(false);
     }
+  }
+
+  async function pushSheetBulkUpsert(sheetName, records, { batchSize = 50 } = {}) {
+    return sendBulkUpsertBatches([{ sheet: sheetName, records }], {
+      batchSize,
+      modalTitle: `Uploading ${sheetName}…`
+    });
+  }
+
+  async function pushAllLocalDataToSheet() {
+    const tables = [
+      { sheet: 'Students_Master', records: state.students },
+      { sheet: 'Participation_Log', records: state.logs },
+      { sheet: 'Parent_Feedback_Reminders', records: state.reminders }
+    ];
+    return sendBulkUpsertBatches(tables, {
+      batchSize: 50,
+      modalTitle: 'Pushing All Local Data…'
+    });
   }
 
   /* =========================================================
@@ -4462,11 +4744,14 @@
 
     // Confirm modal backdrop dismiss
     document.getElementById('confirmBackdrop').addEventListener('click', closeConfirmModal);
+    document.getElementById('closeSyncProgressBtn').addEventListener('click', closeSyncProgressModal);
 
     // Escape key closes open modal
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (!document.getElementById('confirmModal').classList.contains('hidden')) closeConfirmModal();
+      if (!document.getElementById('syncProgressModal').classList.contains('hidden')) {
+        if (!state.isSyncing) closeSyncProgressModal();
+      } else if (!document.getElementById('confirmModal').classList.contains('hidden')) closeConfirmModal();
       else if (!document.getElementById('settingsModal').classList.contains('hidden')) closeSettingsModal();
       else if (!document.getElementById('studentFormModal').classList.contains('hidden')) closeStudentForm();
       else if (!document.getElementById('studentDetailModal').classList.contains('hidden')) closeStudentDetail();

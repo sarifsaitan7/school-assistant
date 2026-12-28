@@ -429,6 +429,44 @@
     </div>
   </div>
 
+  <!-- Batch Upload Progress Modal -->
+  <div id="syncProgressModal" class="hidden fixed inset-0 z-[65] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="syncProgressTitle">
+    <div class="modal-backdrop absolute inset-0 bg-slate-900/60 backdrop-blur-[2px]"></div>
+    <div class="sheet-panel relative w-full max-w-sm bg-white rounded-2xl shadow-sheet p-5">
+      <div class="flex items-start gap-3">
+        <div id="syncProgressIconWrap" class="w-10 h-10 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center shrink-0">
+          <svg id="syncProgressSpinner" class="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+          </svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h3 id="syncProgressTitle" class="text-sm font-bold text-slate-900 leading-tight">Uploading to Google Sheets…</h3>
+          <p id="syncProgressSubtitle" class="text-xs text-slate-500 mt-0.5 leading-snug">Preparing records…</p>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <div class="flex items-center justify-between text-[11px] font-semibold mb-1.5">
+          <span id="syncProgressStepText" class="text-slate-600">Batch 0 of 0</span>
+          <span id="syncProgressPctText" class="text-brand-700 tabular-nums">0%</span>
+        </div>
+        <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden border border-slate-200/70">
+          <div id="syncProgressBar" class="h-full bg-emerald-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p id="syncProgressMeta" class="text-[11px] text-slate-400 mt-2 tabular-nums">0 / 0 records uploaded</p>
+      </div>
+
+      <div id="syncProgressError" class="hidden mt-3 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800 leading-snug break-words"></div>
+
+      <div id="syncProgressActions" class="hidden mt-4 flex justify-end">
+        <button id="closeSyncProgressBtn" type="button" class="tap-scale px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Hidden File Inputs for Imports -->
   <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
   <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
